@@ -1,13 +1,24 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+variant=${1:-Universal}
+case "$variant" in
+ Universal) expected='x86_64 arm64'; tests=${TEST_ARCHS:-$(uname -m)};;
+ arm64|x86_64) expected=$variant; tests=$variant;;
+ *) echo "Usage: $0 [Universal|arm64|x86_64]" >&2; exit 2;;
+esac
 mnt=$(mktemp -d "$PWD/build/mount.XXXXXX")
-hdiutil attach -readonly -nobrowse -mountpoint "$mnt" release/课声-1.0.3-macOS-Universal.dmg
+hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/课声-1.0.3-macOS-$variant.dmg"
 trap 'hdiutil detach "$mnt"; rmdir "$mnt"' EXIT
 test "$(readlink "$mnt/Applications")" = /Applications
 test -f "$mnt/.DS_Store"
 app="$mnt/课声.app"
 codesign --verify --deep --strict "$app"
+for exe in "$app/Contents/MacOS/课声" "$app/Contents/Resources/bin/"{ffmpeg,ffprobe}; do
+ test "$(lipo -archs "$exe")" = "$expected"
+ codesign --verify --strict "$exe"
+ otool -arch all -l "$exe" | awk '/minos/{n++; if ($2!=13) exit 1} END{if(!n) exit 1}'
+done
 bin=$(mktemp -d "$PWD/build/check-tools.XXXXXX")
 cp "$app/Contents/Resources/bin/"{ffmpeg,ffprobe} "$bin/"
 trap 'rm -f "$bin/ffmpeg" "$bin/ffprobe"; rmdir "$bin"; hdiutil detach "$mnt"; rmdir "$mnt"' EXIT
@@ -22,7 +33,7 @@ for ext in mp4 mov m4v mkv webm avi flv ts mts m2ts mpg mpeg wmv mp3 wav m4a aac
  esac
  ffmpeg -v error -y -i qa/synthetic.m4a -t 1 "${opts[@]}" "build/samples/课堂 回放.$ext"
 done
-for arch in ${TEST_ARCHS:-$(uname -m)}; do
+for arch in $tests; do
  for src in build/samples/*; do
   echo "$arch $src"
   args=(-v error -protocol_whitelist file,pipe -format_whitelist "$formats")

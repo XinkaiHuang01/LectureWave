@@ -12,7 +12,7 @@ d.line([(329,186),(340,197),(329,208)],fill='#225745',width=4)
 label(330,'安装完成后，请从「应用程序」打开课声',14,'#61706a')
 background='build/install.png'
 img.save(background)
-files=['build/universal/课声.app']
+files=[defines.get('app', 'build/universal/课声.app')]
 symlinks={'Applications':'/Applications'}
 icon_locations={'课声.app':(155,198),'Applications':(485,198)}
 window_rect=((160,140),(640,370))

@@ -31,13 +31,25 @@ bash scripts/verify-mac.sh
 
 首次构建会下载并核对 FFmpeg 和 LAME 源码包的 SHA-256，分别为 arm64 和 x86_64 编译，再用 lipo 合并。脚本会复用 `build/deps` 中已编译的工具。修改媒体编译参数后，先分别运行 `bash scripts/media.sh arm64` 和 `bash scripts/media.sh x86_64`。
 
-应用位于 `build/universal/课声.app`，DMG 位于 `release/`。脚本使用本地临时签名，不执行开发者签名或公证。
+应用位于 `build/universal/课声.app`，DMG 位于 `release/`。
 
 验证脚本需要系统 PATH 中有完整版 FFmpeg 和 FFprobe，用于生成并检查测试样本。脚本只读挂载 DMG，验证签名和安装快捷方式，再将媒体工具复制到临时目录测试。默认只测当前架构。在装有 Rosetta 的 Apple 芯片 Mac 上，可运行以下命令额外验证 Intel 架构。
 
 ```bash
 TEST_ARCHS='arm64 x86_64' bash scripts/verify-mac.sh
 ```
+
+## 制作单架构安装包
+
+通用版制作完成后，执行以下命令。脚本只读挂载通用版，从主程序、FFmpeg 和 FFprobe 中分别提取指定架构，重新签名并生成两个独立 DMG。原通用版保持不变。
+
+```bash
+bash scripts/split-mac.sh
+bash scripts/verify-mac.sh arm64
+bash scripts/verify-mac.sh x86_64
+```
+
+验证时需要能运行对应架构的程序。Apple 芯片 Mac 测试 Intel 包需要 Rosetta。
 
 ## 更新图标
 
@@ -56,5 +68,3 @@ node scripts/icons.cjs
 | `jobs.go`、`cloud.go` | 任务队列、本地音轨提取、百炼接口 |
 | `transcript.go` | 纠错、分段、时间戳与输出格式 |
 | `store.go`、`platform_*.go` | SQLite、系统凭据与平台相关功能 |
-
-Windows 适配代码仍在验证中，当前没有发布 Windows 安装包。

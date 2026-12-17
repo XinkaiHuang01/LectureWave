@@ -1,9 +1,19 @@
 <p align="center"><img src="resources/icon.png" width="112" alt="课声图标"></p>
 <h1 align="center">课声 · LectureWave</h1>
 <p align="center">把课程回放转成带时间戳的中文文稿，复习时能直接找到老师讲过的那一分钟。</p>
-<p align="center"><a href="https://github.com/XinkaiHuang01/LectureWave/releases/latest"><strong>下载 macOS 版</strong></a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="docs/BUILD.md">从源码构建</a>　·　<a href="LICENSE">MIT</a></p>
+<p align="center"><a href="#下载-macos-版"><strong>下载 macOS 版</strong></a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="docs/BUILD.md">从源码构建</a>　·　<a href="LICENSE">MIT</a></p>
 
 > **使用前请准备自己的阿里云百炼 API Key。** 课声在本机提取音轨，再把音频上传到百炼进行转写。转写和可选的模型调用可能产生费用。
+
+## 下载 macOS 版
+
+打开苹果菜单  →「关于本机」，查看「芯片」或「处理器」。三个版本功能相同，**只需下载一个**。
+
+| 你的 Mac | 下载课声 1.0.3 | 安装包大小 |
+| --- | --- | ---: |
+| Apple M 系列芯片 | [**Apple Silicon（arm64）**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-arm64.dmg) | 23.9 MiB |
+| Intel 处理器 | [**Intel（x86_64）**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-x86_64.dmg) | 24.8 MiB |
+| 不确定芯片类型，或需要在两类 Mac 上使用 | [**通用版（Universal）**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-Universal.dmg) | 35.5 MiB |
 
 ![课声转写工作台，展示课程导入、专业热词和转写记录，使用演示数据](docs/workspace.png)
 
@@ -19,11 +29,13 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/XinkaiHuang01/LectureWave/releases/latest) 下载以 `.dmg` 结尾的文件，双击打开，把「课声」拖入「应用程序」，然后从那里启动。
+需要 macOS 13 或更高版本。安装包已内置 FFmpeg 和 FFprobe。
 
-- **macOS**　同一个安装包支持 Apple 芯片和 Intel，最低编译目标为 macOS 13。已内置 FFmpeg 和 FFprobe，无需另装运行环境。
-- **Windows**　暂未发布安装包。
-- **首次打开**　当前版本使用临时签名，未经过 Apple 公证。系统可能拦截启动。请先核对下载来源和发布页的 SHA-256，确认信任后再按系统提示操作。
+1. 双击打开下载的 DMG。
+2. 将「课声」拖入「应用程序」文件夹。
+3. 从「应用程序」打开「课声」。
+
+[发布页](https://github.com/XinkaiHuang01/LectureWave/releases/tag/v1.0.3)提供各版本的 SHA-256 校验值。
 
 ## 第一次转写
 
