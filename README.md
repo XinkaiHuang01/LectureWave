@@ -35,8 +35,6 @@
 2. 将「课声」拖入「应用程序」文件夹。
 3. 从「应用程序」打开「课声」。
 
-[发布页](https://github.com/XinkaiHuang01/LectureWave/releases/tag/v1.0.3)提供各版本的 SHA-256 校验值。
-
 ## 第一次转写
 
 1. **连接百炼。** 在左侧打开「连接设置」，填写[阿里云百炼](https://bailian.console.aliyun.com/)华北 2（北京）的 API Key。普通 Key 可使用默认地址。以 `sk-ws-` 开头的 Key 需要填写同一业务空间的按量付费 Base URL。
