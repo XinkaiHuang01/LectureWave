@@ -11,11 +11,11 @@ BEGIN
  BEGIN
   BLOCK "080404B0"
   BEGIN
-   VALUE "FileDescription", "课声"
-   VALUE "ProductName", "课声"
+   VALUE "FileDescription", "LectureWave"
+   VALUE "ProductName", "LectureWave"
    VALUE "ProductVersion", "1.0.3"
    VALUE "FileVersion", "1.0.3"
-   VALUE "OriginalFilename", "课声.exe"
+   VALUE "OriginalFilename", "LectureWave.exe"
   END
  END
  BLOCK "VarFileInfo"

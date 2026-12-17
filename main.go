@@ -537,18 +537,36 @@ func legacyPath() string {
 	}
 	return ""
 }
+
+// Keep the same database and lock for installations created before the rename.
+func workspaceRoot(base string) (string, error) {
+	for _, name := range []string{"LectureWave", "课声"} {
+		path := filepath.Join(base, name)
+		if _, err := os.Stat(filepath.Join(path, "workspace.sqlite")); err == nil {
+			return path, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	return filepath.Join(base, "LectureWave"), nil
+}
+
 func main() {
 	if !platformReady() {
 		return
 	}
 	root := os.Getenv("LECTURE_WAVE_DESKTOP_DATA")
 	if root == "" {
-		var e error
-		root, e = mygo.App.Path(mygo.PathUserData)
+		base, e := os.UserConfigDir()
+		if e != nil {
+			log.Fatal(e)
+		}
+		root, e = workspaceRoot(base)
 		if e != nil {
 			log.Fatal(e)
 		}
 	}
+	mygo.App.SetPath(mygo.PathUserData, root)
 	if e := os.MkdirAll(root, 0700); e != nil {
 		log.Fatal(e)
 	}
@@ -558,7 +576,7 @@ func main() {
 	}
 	defer lock.Close()
 	if e = lockWorkspace(lock); e != nil {
-		log.Fatal("课声已经在运行。")
+		log.Fatal("LectureWave 已经在运行。")
 	}
 	db, e := openStore(root)
 	if e != nil {
@@ -581,7 +599,7 @@ func main() {
 	mygo.SetFrontend(web)
 	mygo.Bind(Desktop{a})
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{URL: "/", Title: "课声", Width: 1140, Height: 820, MinWidth: 730, MinHeight: 550})
+		win := mygo.NewWindow(mygo.WindowOptions{URL: "/", Title: "LectureWave", Width: 1140, Height: 820, MinWidth: 730, MinHeight: 550})
 		a.refresh = func() { _ = workspaceChanged.Emit(win, true) }
 		if e := a.workers(); e != nil {
 			log.Print(fmt.Errorf("启动队列：%w", e))

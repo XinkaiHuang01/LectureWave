@@ -4,7 +4,9 @@
 
 ## 本地开发
 
-安装可通过 PATH 调用的 FFmpeg 和 FFprobe。前端使用原生 HTML、CSS 和 JavaScript，由 Go 直接嵌入，无需前端开发服务器。
+LectureWave 使用 [MyGo v0.10.0](https://github.com/egoist/mygo/tree/v0.10.0) 的 Web 前端模式。[main.go](../main.go) 通过 `go:embed` 嵌入 [frontend](../frontend) 目录，用 `mygo.SetFrontend` 加载页面，并通过 `mygo.Bind` 向 JavaScript 暴露 Go 方法。界面由系统 WebView 渲染，无需单独启动前端服务器。
+
+本地运行前，请确保能从 PATH 调用 FFmpeg 和 FFprobe。
 
 ```bash
 git clone https://github.com/XinkaiHuang01/LectureWave.git
@@ -31,7 +33,7 @@ bash scripts/verify-mac.sh
 
 首次构建会下载并核对 FFmpeg 和 LAME 源码包的 SHA-256，分别为 arm64 和 x86_64 编译，再用 lipo 合并。脚本会复用 `build/deps` 中已编译的工具。修改媒体编译参数后，先分别运行 `bash scripts/media.sh arm64` 和 `bash scripts/media.sh x86_64`。
 
-应用位于 `build/universal/课声.app`，DMG 位于 `release/`。
+应用位于 `build/universal/LectureWave.app`，DMG 位于 `release/`。
 
 验证脚本需要系统 PATH 中有完整版 FFmpeg 和 FFprobe，用于生成并检查测试样本。脚本只读挂载 DMG，验证签名和安装快捷方式，再将媒体工具复制到临时目录测试。默认只测当前架构。在装有 Rosetta 的 Apple 芯片 Mac 上，可运行以下命令额外验证 Intel 架构。
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1
-app=build/universal/课声.app
+app=build/universal/LectureWave.app
 res=$app/Contents/Resources
 mkdir -p "$app/Contents/MacOS" "$res/bin" "$res/Licenses" release
 cp resources/macos/Info.plist "$app/Contents/"
@@ -17,7 +17,7 @@ for arch in arm64 x86_64; do
  GOARCH=$goarch CC="clang -arch $arch" go build -trimpath -ldflags='-s -w' -o build/main-$goarch .
  test -x build/deps/$arch/ffprobe || bash scripts/media.sh "$arch"
 done
-lipo -create build/main-{arm64,amd64} -output "$app/Contents/MacOS/课声"
+lipo -create build/main-{arm64,amd64} -output "$app/Contents/MacOS/LectureWave"
 for tool in ffmpeg ffprobe; do
  lipo -create build/deps/{arm64,x86_64}/"$tool" -output "$res/bin/$tool"
  codesign -fs - "$res/bin/$tool"
@@ -27,10 +27,10 @@ cp build/deps/arm64/lame-3.100/COPYING "$res/Licenses/LAME.txt"
 echo 'FFmpeg 8.1.4 (https://ffmpeg.org) with LAME 3.100 (https://lame.sourceforge.io) under LGPL. Unmodified source archives included. To rebuild, copy media.sh into scripts/ and archives into build/deps/, then run bash scripts/media.sh arm64 or bash scripts/media.sh x86_64.' > "$res/Licenses/Media.txt"
 codesign -fs - "$app"
 codesign --verify --deep --strict "$app"
-for exe in "$app/Contents/MacOS/课声" "$res/bin/"*; do
+for exe in "$app/Contents/MacOS/LectureWave" "$res/bin/"*; do
  test "$(lipo -archs "$exe")" = "x86_64 arm64"
  otool -arch all -l "$exe" | awk '/minos/{print FILENAME,$0; n++; if ($2!=13) exit 1} END{if(n!=2) exit 1}'
 done
-dmg=release/课声-1.0.3-macOS-Universal.dmg
-build/dmg-env/bin/dmgbuild -s scripts/dmg.py 课声 "$dmg"
+dmg=release/LectureWave-1.0.3-macOS-Universal.dmg
+build/dmg-env/bin/dmgbuild -s scripts/dmg.py LectureWave "$dmg"
 hdiutil verify "$dmg"

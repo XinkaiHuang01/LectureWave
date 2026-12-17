@@ -1,36 +1,39 @@
-<p align="center"><img src="resources/icon.png" width="104" alt="课声图标"></p>
-<h1 align="center">课声 · LectureWave</h1>
+<p align="center"><img src="resources/icon.png" width="104" alt="LectureWave 图标"></p>
+<h1 align="center">LectureWave</h1>
 <p align="center">批量转写课程回放，用 AI 校对专业术语，导出带时间戳的文稿和字幕。</p>
-<p align="center"><a href="#下载与安装">下载与安装</a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="#导出文稿">导出文稿</a>　·　<a href="docs/BUILD.md">开发指南</a></p>
-
-课声通过阿里云百炼接入大语言模型（LLM），支持以下三项 AI 功能。
-
-- **自动填写课程名称**　导入 `自动控制原理_第5讲.mp4`，模型会根据文件名识别课程名「自动控制原理」。
-- **自动生成专业热词**　根据课程名推荐容易听错的术语，例如「伯德图、相角裕度、截止频率」。转写前可以增删。
-- **AI 文稿纠错**　结合课程热词和前后文，校对同音、近音和整词误识别。可以单篇校对，也可以批量纠正多节课。
-
-> 转写需要自己的[阿里云百炼 API Key](https://help.aliyun.com/zh/model-studio/get-api-key)。课声在本机提取音轨，将音频上传至百炼。转写和可选的模型调用可能产生费用。
+<p align="center"><a href="#下载与安装">下载与安装</a>　·　<a href="#功能特性">功能特性</a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="#导出文稿">导出文稿</a>　·　<a href="docs/BUILD.md">开发指南</a></p>
 
 ## 下载与安装
 
 需要 **macOS 13 或更高版本**。在苹果菜单中打开「关于本机」，按芯片类型下载一个安装包。
 
-| 你的 Mac | 下载课声 1.0.3 | 大小 |
+| 你的 Mac | 下载 LectureWave v1.0.3 | 大小 |
 | --- | --- | ---: |
-| Apple M 系列芯片 | [**Apple Silicon 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-arm64.dmg) | 23.9 MiB |
-| Intel 处理器 | [**Intel 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-x86_64.dmg) | 24.8 MiB |
-| 不确定，或需要在两类 Mac 上使用 | [**通用版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-Universal.dmg) | 35.5 MiB |
+| Apple M 系列芯片 | [**Apple Silicon 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-arm64.dmg) | 24.2 MiB |
+| Intel 处理器 | [**Intel 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-x86_64.dmg) | 25.1 MiB |
+| 不确定，或需要在两类 Mac 上使用 | [**通用版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-Universal.dmg) | 35.8 MiB |
 
-双击打开 DMG，将「课声」拖到「应用程序」文件夹，再从那里打开。安装包已包含音频处理工具。
+双击打开 DMG，将 LectureWave 拖入「应用程序」文件夹，然后从那里打开。
 
-![课声工作台，使用演示数据展示课程导入、专业热词和转写记录](docs/workspace.png)
+> 转写需要自己的[阿里云百炼 API Key](https://help.aliyun.com/zh/model-studio/get-api-key)。音频会上传至百炼，转写和可选的模型调用可能产生费用。
+
+![LectureWave 工作台，使用演示数据展示课程导入、专业热词和转写记录](docs/workspace.png)
+
+## 功能特性
+
+- **批量转写**　拖入多节课程或整个文件夹，在本机提取音轨，生成带时间戳的文稿。
+- **接入大语言模型（LLM）**　从阿里云百炼拉取可用模型，选择用于自动填写和文稿纠错的模型。
+- **自动填写课程名称**　开启自动填写后，模型会根据文件名推断课程名，例如从 `自动控制原理_第5讲.mp4` 中识别出「自动控制原理」。
+- **自动生成专业热词**　根据课程名推荐「伯德图、相角裕度、截止频率」等术语，转写前可自行增删。
+- **AI 文稿纠错**　结合热词和上下文校对同音、近音及整词误识别，支持单篇和批量纠正。
+- **批量导出**　将多节课的文稿保存为 Markdown、TXT 或 SRT 字幕。
 
 ## 第一次转写
 
 1. **配置连接。** 在「连接设置」中填写百炼华北 2（北京）的 API Key。普通 Key 可沿用默认地址。以 `sk-ws-` 开头的 Key 要配合同一业务空间的按量付费 Base URL。
 2. **选择大语言模型（可选）。** 勾选「自动填写课程和热词」，可使用默认的 `qwen-flash`，也可点击「拉取模型列表」选择其他可用模型。自动填写和 AI 纠错共用所选模型，语音识别由 `fun-asr` 完成。
 3. **保存并测试。** 点击「保存连接」，再点「测试已保存连接」。这一步只检查上传权限，不会提交转写，也不会验证所选大语言模型。
-4. **导入并核对。** 拖入音视频，或选择整个文件夹。课程名为空时，模型根据第一个文件名推断课程。同批文件共用课程名和热词，请按课程分批导入。
+4. **导入并核对。** 拖入音视频，或选择整个文件夹。开启自动填写且课程名为空时，模型会参考第一个文件名。同批文件共用课程名和热词，请按课程分批导入。
 5. **开始转写。** 检查热词后点击「开始转写」。在「转写记录」中点击「查看文稿」，开启「文稿纠错」。也可以勾选多条已完成的记录，点击「批量纠正」。
 
 **文件名只有日期或节次怎么办？** 手动输入课程名，保持热词框为空。开启自动填写后，模型会根据课程名生成热词。手动填写的热词不会被覆盖。每批最多 40 个热词，合计不超过 350 个字符。
@@ -72,6 +75,8 @@ API Key 保存在 macOS 钥匙串中，任务记录和文稿保存在本机。�
 可以离线浏览和导出本机已有的文稿。新转写、自动填写和模型纠错需要联网。
 
 ## 开发与反馈
+
+LectureWave 基于 [MyGo v0.10.0](https://github.com/egoist/mygo/tree/v0.10.0) 桌面框架开发。Go 负责任务队列、音频处理和云端调用，界面使用 HTML、CSS 和 JavaScript，通过系统 WebView 显示。
 
 [开发指南](docs/BUILD.md) · [报告问题](https://github.com/XinkaiHuang01/LectureWave/issues) · [MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.txt)
 
