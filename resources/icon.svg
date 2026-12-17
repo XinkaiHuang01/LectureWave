@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="forest" x1="0.24" y1="0" x2="0.75" y2="1">
+      <stop stop-color="#296653"/>
+      <stop offset=".58" stop-color="#184638"/>
+      <stop offset="1" stop-color="#103126"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="0" y1="0" x2="0.25" y2="1">
+      <stop stop-color="#F0FFBC"/>
+      <stop offset="1" stop-color="#B8EA79"/>
+    </linearGradient>
+    <path id="tile" d="M512 100 C696 100 788 100 855 167 S922 326 922 510 S922 786 855 853 S696 920 512 920 S236 920 169 853 S102 694 102 510 S102 234 169 167 S328 100 512 100Z"/>
+    <path id="pulse" d="M222 518H325L397 369L473 638L559 274L651 746L715 518H802"/>
+  </defs>
+  <use href="#tile" y="18" fill="#082519" opacity=".12"/>
+  <use href="#tile" y="9" fill="#0B3226" opacity=".21"/>
+  <use href="#tile" fill="url(#forest)" stroke="#164635" stroke-width="3"/>
+  <g fill="none" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#pulse" stroke="#082D22" opacity=".3" y="10"/>
+    <use href="#pulse" stroke="url(#lime)"/>
+  </g>
+</svg>

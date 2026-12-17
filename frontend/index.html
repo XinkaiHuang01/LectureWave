@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7f2">
+  <title>课声 · 课程回放转写</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#workspace">
+        <img class="brand-symbol" src="favicon.png" alt="">
+        <span><strong>课声</strong><small>LECTURE WAVE</small></span>
+      </a>
+      <nav aria-label="主导航">
+        <a href="#workspace" class="nav-item" data-view="workspace" aria-current="page"><span data-icon="layout"></span>转写工作台</a>
+        <a href="#tasks" class="nav-item" data-view="tasks"><span data-icon="layers"></span>转写记录<span class="nav-count" id="nav-count" hidden>0</span></a>
+        <a href="#settings" class="nav-item" data-view="settings"><span data-icon="settings"></span>连接设置</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="side-icon" data-icon="shield"></span>
+        <div><strong>本机工作区</strong><small>视频在本机提取音轨</small></div>
+      </div>
+    </aside>
+    <main id="main">
+      <header class="topbar">
+        <div class="breadcrumb"><span>课程回放</span><span data-icon="chevron-right"></span><strong id="breadcrumb">转写工作台</strong></div>
+        <button type="button" class="connection" id="connection" aria-label="打开连接设置"><span class="connection-dot"></span><span id="connection-label">正在连接</span></button>
+      </header>
+      <div class="main-content">
+        <div id="workspace-view">
+          <section class="hero" aria-labelledby="hero-title">
+            <canvas id="waveform" aria-hidden="true"></canvas>
+            <div class="hero-inner">
+              <p class="hero-kicker"><span data-icon="wave"></span> 课程音视频转写</p>
+              <h1 id="hero-title">把回放变成文稿<span>。</span></h1>
+              <p>导入整节课程视频，自动提取音轨并转写。<br>按时间戳回听术语、例题和公式推导。</p>
+            </div>
+            <div class="hero-engine"><span class="engine-dot"></span> 阿里云百炼 · Fun-ASR</div>
+          </section>
+          <div class="work-grid">
+            <section class="panel import-panel" aria-labelledby="import-title">
+              <div class="panel-head"><span class="section-icon mint" data-icon="video"></span><div><h2 id="import-title">导入课程回放</h2><p>支持视频和音频，可一次添加多节</p></div></div>
+              <div class="drop-zone" id="drop-zone">
+                <span class="upload-icon" data-icon="upload"></span>
+                <strong>拖入课程视频或音频</strong>
+                <span class="formats">MP4、MOV、MKV、WebM、MP3 等</span>
+                <div class="picker-actions">
+                  <button class="button secondary" type="button" id="choose-files">选择文件</button>
+                  <button class="button ghost" type="button" id="choose-folder"><span data-icon="folder"></span>选择文件夹</button>
+                </div>
+              </div>
+              <div class="selected" id="selected" hidden><div class="selected-head"><strong id="selected-count"></strong><button type="button" class="text-button" id="clear-files">清空</button></div><ul id="selected-list"></ul></div>
+            </section>
+            <form class="panel options-panel" id="options">
+              <div class="panel-head"><span class="section-icon gold" data-icon="sliders"></span><div><h2>转写设置</h2><p>批次内的文件共用这些设置</p></div></div>
+              <label class="field"><span>课程名称</span><input id="course" name="course" maxlength="50" placeholder="例如 电力系统稳态分析" autocomplete="off"></label>
+              <label class="field terms"><span>专业热词 <small>选填</small></span><textarea id="terms" rows="4" maxlength="450" placeholder="节点导纳矩阵、标幺值、PQ 节点"></textarea></label>
+              <p id="suggestion-feedback" class="form-feedback" role="status" hidden></p>
+              <button class="button primary start-button" id="start" type="submit"><span data-icon="play"></span><span id="start-label">开始转写</span></button>
+              <progress id="upload-progress" hidden></progress>
+              <p id="import-feedback" class="form-feedback" role="status" hidden></p>
+            </form>
+          </div>
+        </div>
+        <section class="panel records" id="task-section" aria-labelledby="task-title">
+          <div class="records-header">
+            <div class="panel-head"><span class="section-icon mint" data-icon="layers"></span><div><h2 id="task-title">转写记录</h2><p id="record-summary">上传的课程资料会显示在这里</p></div></div>
+            <label class="search"><span data-icon="search"></span><input id="search" aria-label="搜索课程或文件名" placeholder="搜索课程或文件名"></label>
+          </div>
+          <div class="filters" id="filters" aria-label="筛选任务">
+            <button type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-filter="active" aria-pressed="false">处理中</button>
+            <button type="button" data-filter="done" aria-pressed="false">已完成</button>
+            <button type="button" data-filter="failed" aria-pressed="false">待处理</button>
+          </div>
+          <div class="batch-bar" id="batch-bar" hidden>
+            <div class="batch-info">
+              <strong id="batch-count">已选 0 项</strong>
+              <button type="button" class="text-button" id="batch-clear">取消选择</button>
+            </div>
+            <div class="batch-actions">
+              <button type="button" class="button secondary" id="batch-correct">批量纠正</button>
+              <div class="batch-export">
+                <select id="batch-format" aria-label="批量导出格式">
+                  <option value="md">Markdown</option>
+                  <option value="txt">TXT</option>
+                  <option value="srt">SRT 字幕</option>
+                </select>
+                <button type="button" class="button primary" id="batch-export">批量导出</button>
+              </div>
+            </div>
+          </div>
+          <p id="records-feedback" class="form-feedback" role="status" hidden></p>
+          <div class="table-wrap" id="task-table" hidden>
+            <table><thead><tr><th scope="col" class="select-col"><input type="checkbox" id="select-all" aria-label="全选已完成任务"></th><th scope="col">文件</th><th scope="col">时长</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody id="jobs"></tbody></table>
+          </div>
+          <div class="empty" id="empty"><span data-icon="inbox"></span><div><strong id="empty-title">还没有转写任务</strong><p id="empty-copy">添加课程回放后，可以在这里查看进度和导出文稿。</p></div></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="settings" class="dialog">
+    <form id="settings-form">
+      <div class="dialog-header"><h2>连接阿里云百炼</h2><button class="icon-button close-dialog" type="button" aria-label="关闭设置"><span data-icon="close"></span></button></div>
+      <label class="field"><span>百炼 API Key</span><input name="apiKey" id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"></label>
+      <label class="field"><span>按量付费 Base URL</span><input name="apiBase" id="api-base" type="url" autocomplete="off" spellcheck="false" placeholder="https://…"></label>
+      <label class="check-field"><input id="auto-fill" type="checkbox"> 自动填写课程和热词</label>
+      <div class="field">
+        <label for="suggestion-model">自动填写模型</label>
+        <div class="model-row">
+          <select name="suggestionModel" id="suggestion-model"><option value="qwen-flash">qwen-flash</option></select>
+          <button class="button secondary" id="fetch-models" type="button">拉取模型列表</button>
+        </div>
+        <p id="model-feedback" class="form-feedback" role="status" hidden></p>
+      </div>
+      <p id="settings-feedback" class="form-feedback" role="status" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" id="test-connection" type="button">测试已保存连接</button><button class="button primary" type="submit" id="save-settings">保存连接</button></div>
+    </form>
+  </dialog>
+  <dialog id="transcript" class="dialog transcript">
+    <div class="dialog-header"><div><h2 id="transcript-title">课程文稿</h2><p id="transcript-course"></p></div><button class="icon-button close-dialog" type="button" aria-label="关闭文稿"><span data-icon="close"></span></button></div>
+    <div id="transcript-editing" class="transcript-editing" hidden>
+      <label class="check-field"><input id="correct-terms" type="checkbox" role="switch"> 文稿纠错</label>
+      <button id="rerun-correction" class="icon-button" type="button" aria-label="重新纠错" title="重新纠错（会调用模型并计费）" hidden><span data-icon="refresh"></span></button>
+      <button id="cancel-correction" class="text-button" type="button" hidden>取消纠错</button>
+      <div id="correction-progress" class="correction-progress" hidden>
+        <div class="correction-progress-label"><span id="correction-progress-state" role="status">正在纠错…</span><span id="correction-percent" aria-hidden="true">0%</span></div>
+        <progress id="correction-bar" aria-label="术语纠错进度" max="100" value="0"></progress>
+      </div>
+      <p id="transcript-feedback" class="form-feedback" role="status" hidden></p>
+    </div>
+    <div id="transcript-body" class="transcript-body"></div>
+    <div class="dialog-actions" id="download-links"></div>
+  </dialog>
+</body>
+</html>

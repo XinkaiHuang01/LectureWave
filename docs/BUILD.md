@@ -1,0 +1,60 @@
+# 构建与测试
+
+以下步骤从仓库根目录运行。当前发布脚本以 Apple 芯片 Mac 为构建机，使用 Go 1.27.4 或兼容的更新版本、Xcode Command Line Tools、Python 3 和 Bash。建议在不含空格的路径下构建第三方媒体工具。
+
+## 本地开发
+
+安装可通过 PATH 调用的 FFmpeg 和 FFprobe。前端使用原生 HTML、CSS 和 JavaScript，由 Go 直接嵌入，无需前端开发服务器。
+
+```bash
+git clone https://github.com/XinkaiHuang01/LectureWave.git
+cd LectureWave
+go mod download
+go mod verify
+go test -count=1 .
+go vet .
+go run .
+```
+
+默认测试用合成音频和模拟的云端响应验证转写、纠错、取消及导出流程，不需要真实密钥。不要在常规测试中启用 `LECTURE_WAVE_LIVE_QA`，它会使用旧工作区的密钥提交真实请求并可能计费。
+
+开发时可用 `LECTURE_WAVE_DESKTOP_DATA` 指向单独的数据目录。该变量只隔离工作区文件，系统钥匙串仍然共用。
+
+## 制作 macOS 通用版
+
+```bash
+python3 -m venv build/dmg-env
+build/dmg-env/bin/pip install dmgbuild==1.6.5 Pillow==11.3.0
+bash scripts/mac.sh
+bash scripts/verify-mac.sh
+```
+
+首次构建会下载并核对 FFmpeg 和 LAME 源码包的 SHA-256，分别为 arm64 和 x86_64 编译，再用 lipo 合并。脚本会复用 `build/deps` 中已编译的工具。修改媒体编译参数后，先分别运行 `bash scripts/media.sh arm64` 和 `bash scripts/media.sh x86_64`。
+
+应用位于 `build/universal/课声.app`，DMG 位于 `release/`。脚本使用本地临时签名，不执行开发者签名或公证。
+
+验证脚本需要系统 PATH 中有完整版 FFmpeg 和 FFprobe，用于生成并检查测试样本。脚本只读挂载 DMG，验证签名和安装快捷方式，再将媒体工具复制到临时目录测试。默认只测当前架构。在装有 Rosetta 的 Apple 芯片 Mac 上，可运行以下命令额外验证 Intel 架构。
+
+```bash
+TEST_ARCHS='arm64 x86_64' bash scripts/verify-mac.sh
+```
+
+## 更新图标
+
+矢量源文件为 [icon.svg](../resources/icon.svg)。生成好的图标已提交，只有修改图标时才需要 Node.js 和 npm。
+
+```bash
+npm install --prefix build/icon-tools @resvg/resvg-js@2.6.2
+node scripts/icons.cjs
+```
+
+## 代码导航
+
+| 文件 | 职责 |
+| --- | --- |
+| `main.go`、`frontend/` | 桌面窗口、前后端通信、选取文件和导出 |
+| `jobs.go`、`cloud.go` | 任务队列、本地音轨提取、百炼接口 |
+| `transcript.go` | 纠错、分段、时间戳与输出格式 |
+| `store.go`、`platform_*.go` | SQLite、系统凭据与平台相关功能 |
+
+Windows 适配代码仍在验证中，当前没有发布 Windows 安装包。

@@ -1,0 +1,16 @@
+.DS_Store
+/build/
+/release/
+*.app/
+*.syso
+*.exe
+*.dmg
+/resources/bin/
+/bundle-media.py
+/qa/*.aiff
+*.sqlite*
+*.db
+.env*
+*.key
+*.pem
+*.log

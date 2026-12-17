@@ -1,0 +1,29 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build/deps
+cd build/deps
+base=$PWD
+fetch() {
+  if ! test -f "$1"; then curl -fLSs --retry 3 "$2" -o "$1"; fi
+  echo "$3  $1" | shasum -a 256 -c -
+}
+fetch ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+fetch lame.tar.gz https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
+test -d ffmpeg-8.1.4 || tar xf ffmpeg.tar.xz
+export MACOSX_DEPLOYMENT_TARGET=13.0
+arch=$1
+prefix=$base/$arch
+mkdir -p "$prefix"
+cd "$prefix"
+export CC="clang -arch $arch"
+cpu=$arch
+host=x86_64-apple-darwin
+if [[ $arch == arm64 ]]; then cpu=aarch64; host=arm-apple-darwin; fi
+if ! test -f lib/libmp3lame.a; then
+ tar xf ../lame.tar.gz
+ (cd lame-3.100 && ./configure --build=arm-apple-darwin --host="$host" --disable-shared --enable-static --disable-frontend --disable-asm --prefix="$prefix" && make -j5 install)
+fi
+../ffmpeg-8.1.4/configure --arch="$cpu" --target-os=darwin --enable-cross-compile --cc="$CC" --disable-x86asm --disable-autodetect --disable-doc --disable-debug --disable-network --disable-everything --enable-ffmpeg --enable-ffprobe --enable-libmp3lame --extra-cflags="-I./include" --extra-ldflags="-L./lib" --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi,mpegts,mp3,wav,aac,ogg,flac,asf,flv,mpegps,aiff --enable-parser=aac,aac_latm,ac3,mpegaudio,opus,vorbis,flac,dca,h264,hevc,mpegvideo --enable-decoder='aac*,ac3*,eac3,alac,mp1*,mp2*,mp3*,opus,vorbis,flac,pcm*,adpcm*,wmav*,wmapro,wmalossless,dca,amr*,speex,nellymoser,truehd' --enable-encoder=libmp3lame --enable-muxer=mp3 --enable-filter=aresample,aformat,anull,atrim
+printf '\noverride CFLAGS += -ffile-prefix-map=%s=.\n' "$base" >> ffbuild/config.mak
+make -j6 ffmpeg ffprobe
