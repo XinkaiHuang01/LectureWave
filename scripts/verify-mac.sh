@@ -8,13 +8,18 @@ case "$variant" in
  *) echo "Usage: $0 [Universal|arm64|x86_64]" >&2; exit 2;;
 esac
 mnt=$(mktemp -d "$PWD/build/mount.XXXXXX")
-hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/课声-1.0.3-macOS-$variant.dmg"
+hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/LectureWave-1.0.3-macOS-$variant.dmg"
 trap 'hdiutil detach "$mnt"; rmdir "$mnt"' EXIT
 test "$(readlink "$mnt/Applications")" = /Applications
 test -f "$mnt/.DS_Store"
-app="$mnt/课声.app"
+test -f "$mnt/.background.tiff"
+tiffutil -info "$mnt/.background.tiff" 2>&1 | grep 'Image Width: 1200 Image Length: 576'
+app="$mnt/LectureWave.app"
+for key in CFBundleDisplayName CFBundleName CFBundleExecutable; do
+ test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = LectureWave
+done
 codesign --verify --deep --strict "$app"
-for exe in "$app/Contents/MacOS/课声" "$app/Contents/Resources/bin/"{ffmpeg,ffprobe}; do
+for exe in "$app/Contents/MacOS/LectureWave" "$app/Contents/Resources/bin/"{ffmpeg,ffprobe}; do
  test "$(lipo -archs "$exe")" = "$expected"
  codesign --verify --strict "$exe"
  otool -arch all -l "$exe" | awk '/minos/{n++; if ($2!=13) exit 1} END{if(!n) exit 1}'

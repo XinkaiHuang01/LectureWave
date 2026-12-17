@@ -1,29 +1,29 @@
-<p align="center"><img src="resources/icon.png" width="104" alt="课声图标"></p>
-<h1 align="center">课声 · LectureWave</h1>
+<p align="center"><img src="resources/icon.png" width="104" alt="LectureWave 图标"></p>
+<h1 align="center">LectureWave</h1>
 <p align="center">批量转写课程回放，用 AI 校对专业术语，导出带时间戳的文稿和字幕。</p>
 <p align="center"><a href="#下载与安装">下载与安装</a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="#导出文稿">导出文稿</a>　·　<a href="docs/BUILD.md">开发指南</a></p>
 
-课声通过阿里云百炼接入大语言模型（LLM），支持以下三项 AI 功能。
+LectureWave 通过阿里云百炼接入大语言模型（LLM），支持以下三项 AI 功能。
 
 - **自动填写课程名称**　导入 `自动控制原理_第5讲.mp4`，模型会根据文件名识别课程名「自动控制原理」。
 - **自动生成专业热词**　根据课程名推荐容易听错的术语，例如「伯德图、相角裕度、截止频率」。转写前可以增删。
 - **AI 文稿纠错**　结合课程热词和前后文，校对同音、近音和整词误识别。可以单篇校对，也可以批量纠正多节课。
 
-> 转写需要自己的[阿里云百炼 API Key](https://help.aliyun.com/zh/model-studio/get-api-key)。课声在本机提取音轨，将音频上传至百炼。转写和可选的模型调用可能产生费用。
+> 转写需要自己的[阿里云百炼 API Key](https://help.aliyun.com/zh/model-studio/get-api-key)。LectureWave 在本机提取音轨，将音频上传至百炼。转写和可选的模型调用可能产生费用。
 
 ## 下载与安装
 
 需要 **macOS 13 或更高版本**。在苹果菜单中打开「关于本机」，按芯片类型下载一个安装包。
 
-| 你的 Mac | 下载课声 1.0.3 | 大小 |
+| 你的 Mac | 下载 LectureWave v1.0.3 | 大小 |
 | --- | --- | ---: |
-| Apple M 系列芯片 | [**Apple Silicon 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-arm64.dmg) | 23.9 MiB |
-| Intel 处理器 | [**Intel 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-x86_64.dmg) | 24.8 MiB |
-| 不确定，或需要在两类 Mac 上使用 | [**通用版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-Universal.dmg) | 35.5 MiB |
+| Apple M 系列芯片 | [**Apple Silicon 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-arm64.dmg) | 24.2 MiB |
+| Intel 处理器 | [**Intel 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-x86_64.dmg) | 25.1 MiB |
+| 不确定，或需要在两类 Mac 上使用 | [**通用版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-Universal.dmg) | 35.8 MiB |
 
-双击打开 DMG，将「课声」拖到「应用程序」文件夹，再从那里打开。安装包已包含音频处理工具。
+双击打开 DMG，将 LectureWave 拖入「应用程序」文件夹，然后从那里打开。
 
-![课声工作台，使用演示数据展示课程导入、专业热词和转写记录](docs/workspace.png)
+![LectureWave 工作台，使用演示数据展示课程导入、专业热词和转写记录](docs/workspace.png)
 
 ## 第一次转写
 

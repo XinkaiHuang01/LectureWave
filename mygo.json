@@ -1,6 +1,6 @@
 {
-  "name": "课声",
-  "slug": "lecture-wave",
+  "name": "LectureWave",
+  "slug": "lecturewave",
   "identifier": "local.lecturewave.desktop",
   "version": "1.0.3",
   "out": "build"

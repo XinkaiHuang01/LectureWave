@@ -14,5 +14,5 @@ build/dmg-env/bin/python -c 'from PIL import Image; Image.open("resources/macos/
 x86_64-w64-mingw32-windres -i scripts/windows.rc -o app_windows_amd64.syso -O coff
 trap 'rm -f app_windows_amd64.syso' EXIT
 export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
-go build -trimpath -ldflags='-s -w -H=windowsgui' -o build/windows/课声.exe .
+go build -trimpath -ldflags='-s -w -H=windowsgui' -o build/windows/LectureWave.exe .
 build/deps/makensis/3.13/bin/makensis -INPUTCHARSET UTF8 scripts/windows.nsi

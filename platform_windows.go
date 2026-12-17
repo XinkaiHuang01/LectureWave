@@ -16,8 +16,8 @@ func platformReady() bool {
 	if mygo.WebViewAvailable() {
 		return true
 	}
-	msg, _ := windows.UTF16PtrFromString("请先安装 Microsoft Edge WebView2 运行时，然后重新打开课声。\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
-	title, _ := windows.UTF16PtrFromString("课声")
+	msg, _ := windows.UTF16PtrFromString("请先安装 Microsoft Edge WebView2 运行时，然后重新打开 LectureWave。\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
+	title, _ := windows.UTF16PtrFromString("LectureWave")
 	windows.MessageBox(0, msg, title, windows.MB_ICONERROR)
 	return false
 }
