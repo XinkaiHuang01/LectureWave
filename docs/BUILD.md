@@ -60,6 +60,10 @@ npm install --prefix build/icon-tools @resvg/resvg-js@2.6.2
 node scripts/icons.cjs
 ```
 
+## 服务与依赖
+
+语音识别使用百炼 `fun-asr`，自动填写和文稿纠错默认使用 `qwen-flash`。本地任务与文稿存储在 SQLite 中。发行包内的 `Contents/Resources/Licenses` 包含第三方声明、FFmpeg 和 LAME 的源码、许可及构建脚本。
+
 ## 代码导航
 
 | 文件 | 职责 |
