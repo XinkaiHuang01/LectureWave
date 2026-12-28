@@ -20,6 +20,13 @@ go run .
 
 默认测试用合成音频和模拟的云端响应验证转写、纠错、取消及导出流程，不需要真实密钥。不要在常规测试中启用 `LECTURE_WAVE_LIVE_QA`，它会使用旧工作区的密钥提交真实请求并可能计费。
 
+修改任务队列、纠错或热词交互后，可在 macOS 上追加以下离线检查。JavaScript 测试通过系统 JavaScriptCore 模拟延迟返回的桌面调用，覆盖批量导入等待、重复点击、手填优先及失败重试。
+
+```bash
+go test -race -shuffle=on -count=3 .
+osascript -l JavaScript qa/hotwords.js
+```
+
 开发时可用 `LECTURE_WAVE_DESKTOP_DATA` 指向单独的数据目录。该变量只隔离工作区文件，系统钥匙串仍然共用。
 
 ## 制作 macOS 通用版
