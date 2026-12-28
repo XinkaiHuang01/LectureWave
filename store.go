@@ -54,8 +54,9 @@ type Segment struct {
 	Text  string `json:"text"`
 }
 type Transcript struct {
-	Text     string    `json:"text"`
-	Segments []Segment `json:"segments"`
+	Text      string         `json:"text"`
+	Segments  []Segment      `json:"segments"`
+	Originals map[int]string `json:"-"` // Changed lines keyed by visible index, never persisted.
 }
 type Edit struct {
 	ID        *int   `json:"id"`

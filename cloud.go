@@ -408,7 +408,19 @@ func modelJSON(ctx context.Context, s Settings, input any, prompt, stage string,
 	if err = requestJSON(ctx, timeout, "POST", endpoint, s.APIKey, stage, nil, body, &response); err != nil {
 		return err
 	}
-	if len(response.Choices) == 0 || response.Choices[0].Finish == "length" || json.Unmarshal([]byte(response.Choices[0].Message.Content), out) != nil {
+	if len(response.Choices) == 0 || response.Choices[0].Finish != "stop" {
+		return errors.New("模型未正常完成输出，请检查模型或稍后重试。")
+	}
+	content := strings.TrimSpace(response.Choices[0].Message.Content)
+	// Only unwrap one complete JSON block. Do not extract a plausible fragment
+	// from commentary, multiple replies or a truncated response.
+	if header, rest, ok := strings.Cut(content, "\n"); ok && strings.HasSuffix(rest, "\n```") {
+		switch strings.ToLower(strings.TrimSpace(header)) {
+		case "```json", "```":
+			content = strings.TrimSuffix(rest, "\n```")
+		}
+	}
+	if json.Unmarshal([]byte(content), out) != nil {
 		return errors.New("模型返回的内容不完整或格式有误。")
 	}
 	return nil

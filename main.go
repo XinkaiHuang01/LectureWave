@@ -196,6 +196,7 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 				continue
 			}
 			t, err := get[Transcript](a.db, "transcripts", id)
+			t = reviewableTranscript(t)
 			if err != nil || len(t.Segments) == 0 {
 				skipped++
 				continue
@@ -243,6 +244,10 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 	if e != nil {
 		return nil, errors.New("找不到文稿。")
 	}
+	if matches[2] == "result" && u.Query().Get("view") != "1" {
+		return t, nil
+	}
+	t = reviewableTranscript(t)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cache, e := get[Cache](a.db, "transcript_edits", job.ID)
@@ -254,12 +259,26 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 			Correction *bool
 			Rerun      bool
 			Cancel     bool
+			Restore    bool
 		}
 		if e = json.Unmarshal(body, &input); e != nil {
 			return nil, errors.New("纠错参数无效。")
 		}
 		cancel := a.running[job.ID]
 		running := cancel != nil
+		if input.Restore {
+			if !a.editingLocked(job.ID, cache).RestoreAvailable {
+				return nil, errors.New("当前没有可恢复的上次纠错稿。")
+			}
+			cache = *cache.Previous
+			cache.Enabled = true
+			cache.Error = ""
+			if e = put(a.db, "transcript_edits", job.ID, cache); e != nil {
+				return nil, e
+			}
+			a.changed()
+			return a.editingLocked(job.ID, cache), nil
+		}
 		if input.Cancel {
 			if running {
 				if cache.Previous != nil {
@@ -323,37 +342,48 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 		return editing, nil
 	}
 	if matches[2] == "result" {
-		if u.Query().Get("view") != "1" {
-			return t, nil
-		}
 		shown := viewTranscript(t, cache, editing.Correction)
 		if len(shown.Segments) > 0 {
 			shown.Text = ""
 		}
-		return map[string]any{"segments": shown.Segments, "text": shown.Text, "editing": editing}, nil
+		return map[string]any{"segments": shown.Segments, "text": shown.Text, "originals": shown.Originals, "editing": editing}, nil
 	}
 	return nil, errors.New("操作不受支持。")
 }
 
 type EditingState struct {
-	Correction     bool   `json:"correction"`
-	Running        bool   `json:"running"`
-	Rerunning      bool   `json:"rerunning"`
-	Done           bool   `json:"done"`
-	Completed      int    `json:"completedBatches"`
-	Total          int    `json:"totalBatches"`
-	RerunAvailable bool   `json:"rerunAvailable"`
-	Error          string `json:"error"`
+	Correction       bool   `json:"correction"`
+	Running          bool   `json:"running"`
+	Rerunning        bool   `json:"rerunning"`
+	Done             bool   `json:"done"`
+	Completed        int    `json:"completedBatches"`
+	Total            int    `json:"totalBatches"`
+	RerunAvailable   bool   `json:"rerunAvailable"`
+	RestoreAvailable bool   `json:"restoreAvailable"`
+	Error            string `json:"error"`
 }
 
 func (a *App) editingLocked(id string, c Cache) EditingState {
 	running := a.running[id] != nil
 	rerunning := running && c.Previous != nil && !c.Done
+	restore := !running && !c.Done && c.Previous != nil && c.Previous.Done
 	message := c.Error
-	if message == "" && c.Enabled && !c.Done && !running {
-		message = "上次纠错已中断。重新开启可继续。"
+	if restore {
+		message = "重新纠错已中断。恢复上次纠错稿不计费，将放弃本次未完成的进度。"
+	} else if message == "" && c.Enabled && !c.Done && !running {
+		message = "上次纠错已中断。可从未完成的批次继续。"
 	}
-	return EditingState{c.Enabled && (c.Done || (running && !rerunning)), running, rerunning, c.Done, c.Next, c.Total, (c.Done || c.Previous != nil) && !running, message}
+	return EditingState{
+		Correction:       c.Enabled && (c.Done || (running && !rerunning)),
+		Running:          running,
+		Rerunning:        rerunning,
+		Done:             c.Done,
+		Completed:        c.Next,
+		Total:            c.Total,
+		RerunAvailable:   c.Done && !running,
+		RestoreAvailable: restore,
+		Error:            message,
+	}
 }
 func isExistingDir(dir string) bool {
 	if dir == "" {

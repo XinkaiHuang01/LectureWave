@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -89,9 +90,7 @@ func acceptedEdits(batch []IndexedSegment, edits []Edit) []Edit {
 			continue
 		}
 		if e.Filler {
-			before := strings.TrimRightFunc(text[:i], unicode.IsSpace)
-			suffix, _ := utf8.DecodeLastRuneInString(before)
-			if strings.ContainsAny(text, `“”‘’「」『』"'`) || !fillerSpan.MatchString(e.From) || (before != "" && !strings.ContainsRune("，,、。！？!?；;", suffix)) {
+			if strings.ContainsAny(text, speechQuotes) || !fillerSpan.MatchString(e.From) || !removablePause(text[:i], e.From, text[i+len(e.From):]) {
 				continue
 			}
 			e.To = ""
@@ -215,6 +214,33 @@ func reconcile(t Transcript, job Job, edits []Edit) (map[int]string, []GlossaryE
 	return replacements, known
 }
 
+type proofreadReply struct {
+	Edits   []Edit
+	Fillers []Edit
+}
+
+func (out proofreadReply) proposals(batch []IndexedSegment) ([]Edit, error) {
+	invalid := errors.New("模型返回的纠错格式有误。")
+	if out.Edits == nil || len(out.Edits) > 30 || len(out.Fillers) > 30 {
+		return nil, invalid
+	}
+	edits := make([]Edit, 0, len(out.Edits)+len(out.Fillers))
+	for _, e := range out.Edits {
+		if e.ID == nil || strings.TrimSpace(e.From) == "" || strings.TrimSpace(e.To) == "" || e.Filler {
+			return nil, invalid
+		}
+		edits = append(edits, e)
+	}
+	for _, e := range out.Fillers {
+		if e.ID == nil || strings.TrimSpace(e.From) == "" || e.To != "" {
+			return nil, invalid
+		}
+		e.Filler = true
+		edits = append(edits, e)
+	}
+	return acceptedEdits(batch, edits), nil
+}
+
 func (a *App) proofreadLimiter() chan struct{} {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -236,7 +262,10 @@ func (a *App) proofreading(ctx context.Context, cancel context.CancelFunc, job J
 		return
 	}
 	batches := batchesFor(t)
-	cache, _ := get[Cache](a.db, "transcript_edits", job.ID)
+	cache, err := get[Cache](a.db, "transcript_edits", job.ID)
+	if err != nil || cache.Next < 0 || cache.Next > len(batches) {
+		return
+	}
 	for i := cache.Next; i < len(batches); i++ {
 		if ctx.Err() != nil {
 			return
@@ -255,33 +284,36 @@ func (a *App) proofreading(ctx context.Context, cancel context.CancelFunc, job J
 			context = append(context, n[:min(len(n), 3)]...)
 		}
 		payload := map[string]any{"course": job.Course, "terms": job.Terms, "protectedTerms": protectedTerms(job), "knownCorrections": known, "context": context, "segments": batches[i]}
-		var out struct {
-			Edits   []Edit
-			Fillers []Edit
-		}
+		var out proofreadReply
 		err := modelJSON(ctx, s, payload, proofreadPrompt, "纠错", 3600, 45*time.Second, &out)
 		if ctx.Err() != nil {
 			return
 		}
-		if err == nil && out.Edits == nil {
-			err = errors.New("模型返回的纠错格式有误。")
+		var proposals []Edit
+		if err == nil {
+			proposals, err = out.proposals(batches[i])
 		}
 		a.mu.Lock()
 		if ctx.Err() != nil {
 			a.mu.Unlock()
 			return
 		}
-		cache, _ = get[Cache](a.db, "transcript_edits", job.ID)
+		current, readErr := get[Cache](a.db, "transcript_edits", job.ID)
+		if readErr != nil {
+			a.mu.Unlock()
+			return
+		}
+		cache = current
 		if err != nil {
-			cache.Enabled = false
-			cache.Error = err.Error() + " 重新开启可继续。"
-		} else {
-			edits := append([]Edit{}, out.Edits[:min(len(out.Edits), 30)]...)
-			for _, e := range out.Fillers[:min(len(out.Fillers), 30)] {
-				e.Filler = true
-				edits = append(edits, e)
+			if cache.Previous != nil {
+				cache = *cache.Previous
+				cache.Error = err.Error() + " 已保留上次纠错结果。"
+			} else {
+				cache.Enabled = false
+				cache.Error = err.Error() + " 可从未完成的批次继续。"
 			}
-			cache.Proposals = append(cache.Proposals, acceptedEdits(batches[i], edits)...)
+		} else {
+			cache.Proposals = append(cache.Proposals, proposals...)
 			cache.Next = i + 1
 		}
 		saveErr := put(a.db, "transcript_edits", job.ID, cache)
@@ -296,8 +328,12 @@ func (a *App) proofreading(ctx context.Context, cancel context.CancelFunc, job J
 	if ctx.Err() != nil {
 		return
 	}
-	cache, _ = get[Cache](a.db, "transcript_edits", job.ID)
-	corrections, _ := reconcile(t, job, cache.Proposals)
+	cache, err = get[Cache](a.db, "transcript_edits", job.ID)
+	if err != nil {
+		return
+	}
+	corrections, known := reconcile(t, job, cache.Proposals)
+	reviewRepeatedTerms(t, job, known, cache.Proposals, corrections)
 	if cache.Replacements == nil {
 		cache.Replacements = map[int]string{}
 	}
@@ -321,22 +357,38 @@ func stamp(ms int64, srt bool) string {
 }
 func viewTranscript(t Transcript, c Cache, filter bool) Transcript {
 	result := Transcript{Text: t.Text, Segments: []Segment{}}
+	reading := filter && c.Enabled && c.Done
 	for i, segment := range t.Segments {
-		if c.Enabled && c.Done {
+		if reading {
 			if text, ok := c.Replacements[i]; ok {
 				segment.Text = text
 			}
+			segment.Text = cleanSpoken(segment.Text)
 		}
-		if strings.TrimSpace(segment.Text) == "" || (filter && fillerPattern.MatchString(segment.Text)) {
+		if strings.TrimSpace(segment.Text) == "" || (reading && plainPause(segment.Text)) {
 			continue
+		}
+		if segment.Text != t.Segments[i].Text {
+			if result.Originals == nil {
+				result.Originals = make(map[int]string)
+			}
+			result.Originals[len(result.Segments)] = t.Segments[i].Text
 		}
 		result.Segments = append(result.Segments, segment)
 	}
-	if filter && len(t.Segments) > 0 {
+	if reading && len(t.Segments) > 0 {
 		result.Text = ""
 	}
 	return result
 }
+func (s Segment) validSubtitle() bool {
+	return s.Start != nil && s.End != nil && *s.Start >= 0 && *s.End > *s.Start && strings.TrimSpace(s.Text) != ""
+}
+
+func (t Transcript) hasSubtitles() bool {
+	return slices.ContainsFunc(t.Segments, Segment.validSubtitle)
+}
+
 func document(job Job, t Transcript, format string) string {
 	if format == "srt" || format == "txt" {
 		var lines []string
@@ -345,7 +397,7 @@ func document(job Job, t Transcript, format string) string {
 				continue
 			}
 			if format == "srt" {
-				if s.Start != nil && s.End != nil {
+				if s.validSubtitle() {
 					lines = append(lines, fmt.Sprintf("%d\n%s --> %s\n%s", len(lines)+1, stamp(*s.Start, true), stamp(*s.End, true), s.Text))
 				}
 			} else {
