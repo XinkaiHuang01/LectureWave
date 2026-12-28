@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -197,7 +198,9 @@ func uploadAudio(ctx context.Context, s Settings, jobID, path string) (string, e
 	if mb, _ := p.MaxMB.Float64(); mb > 0 && float64(info.Size()) > mb*1024*1024 {
 		return "", errors.New("提取的音频超过百炼允许的上传大小，请分段。")
 	}
-	name := "lecture-" + jobID + ".mp3"
+	// A missing upload acknowledgement does not mean storage rejected the
+	// object. Keep private/no-overwrite policy and give each attempt its own key.
+	name := "lecture-" + jobID + "-" + rand.Text() + ".mp3"
 	key := strings.TrimRight(p.Dir, "/") + "/" + name
 	// Build the multipart prefix and suffix once, then stream the file with a known Content-Length.
 	var layout bytes.Buffer
@@ -405,7 +408,19 @@ func modelJSON(ctx context.Context, s Settings, input any, prompt, stage string,
 	if err = requestJSON(ctx, timeout, "POST", endpoint, s.APIKey, stage, nil, body, &response); err != nil {
 		return err
 	}
-	if len(response.Choices) == 0 || response.Choices[0].Finish == "length" || json.Unmarshal([]byte(response.Choices[0].Message.Content), out) != nil {
+	if len(response.Choices) == 0 || response.Choices[0].Finish != "stop" {
+		return errors.New("模型未正常完成输出，请检查模型或稍后重试。")
+	}
+	content := strings.TrimSpace(response.Choices[0].Message.Content)
+	// Only unwrap one complete JSON block. Do not extract a plausible fragment
+	// from commentary, multiple replies or a truncated response.
+	if header, rest, ok := strings.Cut(content, "\n"); ok && strings.HasSuffix(rest, "\n```") {
+		switch strings.ToLower(strings.TrimSpace(header)) {
+		case "```json", "```":
+			content = strings.TrimSuffix(rest, "\n```")
+		}
+	}
+	if json.Unmarshal([]byte(content), out) != nil {
 		return errors.New("模型返回的内容不完整或格式有误。")
 	}
 	return nil

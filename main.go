@@ -22,7 +22,7 @@ import (
 var frontend embed.FS
 
 var workspaceChanged = mygo.NewEvent[bool]("lecturewave:changed")
-var jobRoute = regexp.MustCompile(`^jobs/([0-9a-f-]{36})/(result|editing|retry|cancel)$`)
+var jobRoute = regexp.MustCompile(`^jobs/([0-9a-f-]{36})/(result|editing|retry|cancel|reviewed)$`)
 var saveDialog = mygo.Dialog.Save
 var openDialog = mygo.Dialog.Open
 
@@ -44,6 +44,14 @@ func (d Desktop) Select(ctx context.Context, folder bool) ([]LocalFile, error) {
 func (d Desktop) Dropped(paths []string) ([]LocalFile, error) { return pathsToFiles(paths) }
 func (d Desktop) Enqueue(path, id, course, terms string) (map[string]string, error) {
 	return d.app.addJob(path, id, course, terms)
+}
+func (d Desktop) ConfirmSource(path, id, course, terms, previous string) (map[string]string, error) {
+	for _, match := range strings.Split(previous, ",") {
+		if !uuidPattern.MatchString(match) {
+			return nil, errors.New("请重新核查文件。")
+		}
+	}
+	return d.app.importJob(path, id, course, terms, previous)
 }
 
 func (d Desktop) Request(ctx context.Context, path, method string, body json.RawMessage) (any, error) {
@@ -122,11 +130,20 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 		if e != nil {
 			return nil, e
 		}
+		for i := range records {
+			if records[i].State == "done" {
+				records[i].SubtitleIssue = a.storedSubtitleIssue(records[i].ID)
+				records[i].Subtitles = records[i].SubtitleIssue == ""
+				records[i].MissingText = records[i].SubtitleIssue == missingTranscript
+			}
+		}
 		a.mu.Lock()
 		for i := range records {
 			records[i].CanQuery = records[i].CloudID != ""
 			records[i].CloudID = ""
 			records[i].SourcePath = ""
+			records[i].SourceDigest = ""
+			records[i].AllowSource = ""
 			records[i].APIBase = ""
 			records[i].Terms = nil
 			if records[i].State == "done" {
@@ -186,6 +203,7 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 				continue
 			}
 			t, err := get[Transcript](a.db, "transcripts", id)
+			t = reviewableTranscript(t)
 			if err != nil || len(t.Segments) == 0 {
 				skipped++
 				continue
@@ -220,24 +238,11 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 	if e != nil {
 		return nil, errors.New("没有找到这项任务。")
 	}
-	if matches[2] == "cancel" && method == "POST" {
-		return map[string]string{"id": job.ID}, a.cancelJob(job.ID)
+	if (matches[2] == "cancel" || matches[2] == "reviewed") && method == "POST" {
+		return map[string]string{"id": job.ID}, a.cancelJob(job.ID, matches[2] == "reviewed")
 	}
 	if matches[2] == "retry" && method == "POST" {
-		switch {
-		case (job.State == "recognizing" || job.State == "uncertain") && job.CloudID != "":
-			job.NextQuery = 0
-		case job.State == "failed" && job.Retryable && job.SourcePath != "":
-			job.State = "queued"
-			job.Message = ""
-		default:
-			return nil, errors.New("目前无法重试，请重新检查源文件。")
-		}
-		if e = a.setJob(job); e != nil {
-			return nil, e
-		}
-		a.notifyWorker()
-		return map[string]string{"id": job.ID}, nil
+		return map[string]string{"id": job.ID}, a.retryJob(job.ID)
 	}
 	if job.State != "done" {
 		return nil, errors.New("文稿尚未生成。")
@@ -246,6 +251,10 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 	if e != nil {
 		return nil, errors.New("找不到文稿。")
 	}
+	if matches[2] == "result" && u.Query().Get("view") != "1" {
+		return t, nil
+	}
+	t = reviewableTranscript(t)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cache, e := get[Cache](a.db, "transcript_edits", job.ID)
@@ -257,12 +266,26 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 			Correction *bool
 			Rerun      bool
 			Cancel     bool
+			Restore    bool
 		}
 		if e = json.Unmarshal(body, &input); e != nil {
 			return nil, errors.New("纠错参数无效。")
 		}
 		cancel := a.running[job.ID]
 		running := cancel != nil
+		if input.Restore {
+			if !a.editingLocked(job.ID, cache).RestoreAvailable {
+				return nil, errors.New("当前没有可恢复的上次纠错稿。")
+			}
+			cache = *cache.Previous
+			cache.Enabled = true
+			cache.Error = ""
+			if e = put(a.db, "transcript_edits", job.ID, cache); e != nil {
+				return nil, e
+			}
+			a.changed()
+			return a.editingLocked(job.ID, cache), nil
+		}
 		if input.Cancel {
 			if running {
 				if cache.Previous != nil {
@@ -326,37 +349,48 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 		return editing, nil
 	}
 	if matches[2] == "result" {
-		if u.Query().Get("view") != "1" {
-			return t, nil
-		}
 		shown := viewTranscript(t, cache, editing.Correction)
 		if len(shown.Segments) > 0 {
 			shown.Text = ""
 		}
-		return map[string]any{"segments": shown.Segments, "text": shown.Text, "editing": editing}, nil
+		return map[string]any{"segments": shown.Segments, "text": shown.Text, "originals": shown.Originals, "editing": editing}, nil
 	}
 	return nil, errors.New("操作不受支持。")
 }
 
 type EditingState struct {
-	Correction     bool   `json:"correction"`
-	Running        bool   `json:"running"`
-	Rerunning      bool   `json:"rerunning"`
-	Done           bool   `json:"done"`
-	Completed      int    `json:"completedBatches"`
-	Total          int    `json:"totalBatches"`
-	RerunAvailable bool   `json:"rerunAvailable"`
-	Error          string `json:"error"`
+	Correction       bool   `json:"correction"`
+	Running          bool   `json:"running"`
+	Rerunning        bool   `json:"rerunning"`
+	Done             bool   `json:"done"`
+	Completed        int    `json:"completedBatches"`
+	Total            int    `json:"totalBatches"`
+	RerunAvailable   bool   `json:"rerunAvailable"`
+	RestoreAvailable bool   `json:"restoreAvailable"`
+	Error            string `json:"error"`
 }
 
 func (a *App) editingLocked(id string, c Cache) EditingState {
 	running := a.running[id] != nil
 	rerunning := running && c.Previous != nil && !c.Done
+	restore := !running && !c.Done && c.Previous != nil && c.Previous.Done
 	message := c.Error
-	if message == "" && c.Enabled && !c.Done && !running {
-		message = "上次纠错已中断。重新开启可继续。"
+	if restore {
+		message = "重新纠错已中断。恢复上次纠错稿不计费，将放弃本次未完成的进度。"
+	} else if message == "" && c.Enabled && !c.Done && !running {
+		message = "上次纠错已中断。可从未完成的批次继续。"
 	}
-	return EditingState{c.Enabled && (c.Done || (running && !rerunning)), running, rerunning, c.Done, c.Next, c.Total, (c.Done || c.Previous != nil) && !running, message}
+	return EditingState{
+		Correction:       c.Enabled && (c.Done || (running && !rerunning)),
+		Running:          running,
+		Rerunning:        rerunning,
+		Done:             c.Done,
+		Completed:        c.Next,
+		Total:            c.Total,
+		RerunAvailable:   c.Done && !running,
+		RestoreAvailable: restore,
+		Error:            message,
+	}
 }
 func isExistingDir(dir string) bool {
 	if dir == "" {
@@ -391,6 +425,28 @@ func (a *App) saveExportDir(dir string) error {
 	return put(a.db, "app_meta", lastExportDirKey, dir)
 }
 
+// Both reading formats use the same snapshot as the reader. Preserve the
+// original line breaks in raw TXT, especially for untimed plain text.
+func (a *App) exportView(id, format string, t Transcript) (Transcript, bool, error) {
+	if format == "srt" {
+		return t, false, nil
+	}
+	a.mu.Lock()
+	cache, err := get[Cache](a.db, "transcript_edits", id)
+	editing := a.editingLocked(id, cache)
+	a.mu.Unlock()
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return t, false, err
+	}
+	if editing.Running && (editing.Correction || editing.Rerunning) {
+		return t, true, nil
+	}
+	if format == "txt" && !editing.Correction {
+		return t, false, nil
+	}
+	return viewTranscript(reviewableTranscript(t), cache, editing.Correction), false, nil
+}
+
 func (d Desktop) Export(ctx context.Context, id, format string) (bool, error) {
 	if !uuidPattern.MatchString(id) || (format != "md" && format != "txt" && format != "srt") {
 		return false, errors.New("导出参数无效。")
@@ -404,15 +460,17 @@ func (d Desktop) Export(ctx context.Context, id, format string) (bool, error) {
 	if e != nil {
 		return false, e
 	}
-	if format == "md" {
-		a.mu.Lock()
-		cache, _ := get[Cache](a.db, "transcript_edits", id)
-		editing := a.editingLocked(id, cache)
-		a.mu.Unlock()
-		if editing.Running && (editing.Correction || editing.Rerunning) {
-			return false, errors.New("纠错进行中，完成后可导出 Markdown。")
+	t, busy, e := a.exportView(id, format, t)
+	if e != nil {
+		return false, e
+	}
+	if busy {
+		return false, errors.New("纠错进行中，完成后可导出 Markdown 或 TXT。")
+	}
+	if format == "srt" {
+		if issue := t.subtitleIssue(); issue != "" {
+			return false, fmt.Errorf("所选文稿没有可导出的 SRT 字幕。%s。", issue)
 		}
-		t = viewTranscript(t, cache, editing.Correction)
 	}
 	name := strings.TrimSuffix(job.Name, filepath.Ext(job.Name)) + "." + format
 	path, e := saveDialog(mygo.SaveDialogOptions{
@@ -431,6 +489,12 @@ func (d Desktop) Export(ctx context.Context, id, format string) (bool, error) {
 	return true, nil
 }
 
+type exportSkip struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (map[string]any, error) {
 	if len(ids) == 0 || (format != "md" && format != "txt" && format != "srt") {
 		return nil, errors.New("导出参数无效。")
@@ -447,6 +511,7 @@ func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (
 	}
 	seen := map[string]bool{}
 	items := []exportItem{}
+	skipped := []exportSkip{}
 	skippedRunning, skippedNoSubtitles := 0, 0
 	for _, id := range ids {
 		if seen[id] {
@@ -454,33 +519,49 @@ func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (
 		}
 		seen[id] = true
 		job, e := get[Job](a.db, "jobs", id)
-		if e != nil || job.State != "done" {
+		if errors.Is(e, sql.ErrNoRows) {
+			skipped = append(skipped, exportSkip{id, "任务 " + id, "任务记录不存在"})
 			continue
 		}
-		if format == "srt" && !job.Subtitles {
-			skippedNoSubtitles++
-			continue
-		}
-		t, e := get[Transcript](a.db, "transcripts", id)
 		if e != nil {
 			return nil, e
 		}
-		if format == "md" {
-			a.mu.Lock()
-			cache, _ := get[Cache](a.db, "transcript_edits", id)
-			editing := a.editingLocked(id, cache)
-			a.mu.Unlock()
-			if editing.Running && (editing.Correction || editing.Rerunning) {
-				skippedRunning++
+		if job.State != "done" {
+			skipped = append(skipped, exportSkip{id, job.Name, "转写尚未完成"})
+			continue
+		}
+		t, e := get[Transcript](a.db, "transcripts", id)
+		if errors.Is(e, sql.ErrNoRows) {
+			if format == "srt" {
+				skippedNoSubtitles++
+			}
+			skipped = append(skipped, exportSkip{id, job.Name, missingTranscript})
+			continue
+		}
+		if e != nil {
+			return nil, e
+		}
+		if format == "srt" {
+			if issue := t.subtitleIssue(); issue != "" {
+				skippedNoSubtitles++
+				skipped = append(skipped, exportSkip{id, job.Name, issue})
 				continue
 			}
-			t = viewTranscript(t, cache, editing.Correction)
+		}
+		t, busy, e := a.exportView(id, format, t)
+		if e != nil {
+			return nil, e
+		}
+		if busy {
+			skippedRunning++
+			skipped = append(skipped, exportSkip{id, job.Name, "纠错进行中，完成后可导出 Markdown 或 TXT"})
+			continue
 		}
 		items = append(items, exportItem{job: job, content: document(job, t, format)})
 	}
 	if len(items) == 0 {
 		if skippedRunning > 0 {
-			return nil, errors.New("所选文稿正在纠错中，完成后可导出 Markdown。")
+			return nil, errors.New("所选文稿正在纠错中，完成后可导出 Markdown 或 TXT。")
 		}
 		if skippedNoSubtitles > 0 {
 			return nil, errors.New("所选文稿没有可导出的 SRT 字幕。")
@@ -499,31 +580,58 @@ func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (
 		return map[string]any{"exported": 0, "canceled": true}, e
 	}
 	dir := paths[0]
-	usedNames := map[string]bool{}
-	for _, item := range items {
-		base := strings.TrimSuffix(item.job.Name, filepath.Ext(item.job.Name))
-		fileName := base + "." + format
-		key := strings.ToLower(fileName)
-		if usedNames[key] {
-			short := item.job.ID
-			if len(short) > 8 {
-				short = short[:8]
-			}
-			fileName = base + " · " + short + "." + format
-			key = strings.ToLower(fileName)
+	renamed := 0
+	for i, item := range items {
+		alternate, err := writeBatchFile(dir, item.job, format, item.content)
+		if err != nil {
+			return nil, fmt.Errorf("已导出 %d/%d 篇，写入「%s」失败。请检查目标文件夹。%w", i, len(items), item.job.Name, err)
 		}
-		usedNames[key] = true
-		if e = os.WriteFile(filepath.Join(dir, fileName), []byte(item.content), 0600); e != nil {
-			return nil, e
+		if alternate {
+			renamed++
 		}
 	}
 	_ = a.saveExportDir(dir)
 	return map[string]any{
 		"exported":           len(items),
+		"renamed":            renamed,
 		"dir":                dir,
+		"skipped":            skipped,
 		"skippedRunning":     skippedRunning,
 		"skippedNoSubtitles": skippedNoSubtitles,
 	}, nil
+}
+
+// Batch export has no per-file replace prompt. Claim each name atomically
+// so an existing note, symlink or concurrent export cannot be overwritten.
+func writeBatchFile(dir string, job Job, format, content string) (bool, error) {
+	name := filepath.Base(job.Name)
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	short := job.ID[:min(8, len(job.ID))]
+	for n := 0; ; n++ {
+		stem := base
+		if n > 0 {
+			stem += " · " + short
+		}
+		if n > 1 {
+			stem += fmt.Sprintf(" (%d)", n)
+		}
+		path := filepath.Join(dir, stem+"."+format)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		_, err = file.WriteString(content)
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			_ = os.Remove(path)
+		}
+		return n > 0, err
+	}
 }
 
 func legacyPath() string {

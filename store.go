@@ -27,23 +27,28 @@ type Settings struct {
 	AutoFill        *bool  `json:"autoFill,omitempty"`
 }
 type Job struct {
-	ID         string        `json:"id"`
-	Name       string        `json:"name"`
-	Course     string        `json:"course"`
-	Terms      []string      `json:"terms"`
-	Provider   string        `json:"provider"`
-	Size       int64         `json:"size"`
-	State      string        `json:"state"`
-	Duration   float64       `json:"duration,omitempty"`
-	Subtitles  bool          `json:"subtitles"`
-	Retryable  bool          `json:"retryable"`
-	CanQuery   bool          `json:"canQuery"`
-	Message    string        `json:"message,omitempty"`
-	CloudID    string        `json:"cloudId,omitempty"`
-	APIBase    string        `json:"apiBase,omitempty"`
-	SourcePath string        `json:"sourcePath,omitempty"`
-	NextQuery  int64         `json:"nextQuery,omitempty"`
-	Editing    *EditingState `json:"editing,omitempty"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Course        string        `json:"course"`
+	Terms         []string      `json:"terms"`
+	Provider      string        `json:"provider"`
+	Size          int64         `json:"size"`
+	State         string        `json:"state"`
+	Duration      float64       `json:"duration,omitempty"`
+	Subtitles     bool          `json:"subtitles"`
+	SubtitleIssue string        `json:"subtitleIssue,omitempty"`
+	MissingText   bool          `json:"missingText,omitempty"`
+	Retryable     bool          `json:"retryable"`
+	CanQuery      bool          `json:"canQuery"`
+	Message       string        `json:"message,omitempty"`
+	CloudID       string        `json:"cloudId,omitempty"`
+	APIBase       string        `json:"apiBase,omitempty"`
+	SourcePath    string        `json:"sourcePath,omitempty"`
+	SourceDigest  string        `json:"sourceDigest,omitempty"`
+	AllowSource   string        `json:"allowSource,omitempty"`
+	SubmittedAt   int64         `json:"submittedAt,omitempty"`
+	NextQuery     int64         `json:"nextQuery,omitempty"`
+	Editing       *EditingState `json:"editing,omitempty"`
 }
 type Segment struct {
 	Start *int64 `json:"start_time"`
@@ -51,8 +56,9 @@ type Segment struct {
 	Text  string `json:"text"`
 }
 type Transcript struct {
-	Text     string    `json:"text"`
-	Segments []Segment `json:"segments"`
+	Text      string         `json:"text"`
+	Segments  []Segment      `json:"segments"`
+	Originals map[int]string `json:"-"` // Changed lines keyed by visible index, never persisted.
 }
 type Edit struct {
 	ID        *int   `json:"id"`
@@ -74,19 +80,20 @@ type Cache struct {
 }
 
 type App struct {
-	db           *sql.DB
-	root         string
-	key          string
-	mu           sync.Mutex
-	reads        sync.Mutex
-	running      map[string]context.CancelFunc
-	jobCancels   map[string]context.CancelFunc
-	proofreadSem chan struct{}
-	wake         chan struct{}
-	refresh      func()
-	ctx          context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
+	db             *sql.DB
+	root           string
+	key            string
+	mu             sync.Mutex
+	reads          sync.Mutex
+	subtitleIssues map[string]string
+	running        map[string]context.CancelFunc
+	jobCancels     map[string]context.CancelFunc
+	proofreadSem   chan struct{}
+	wake           chan struct{}
+	refresh        func()
+	ctx            context.Context
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
 }
 
 func openStore(root string) (*sql.DB, error) {
@@ -158,6 +165,30 @@ func (a *App) jobs() ([]Job, error) {
 		list = append(list, j)
 	}
 	return list, rows.Err()
+}
+
+// Completed transcripts are immutable. Only the separate correction cache
+// changes, so a list refresh need not decode each transcript a second time.
+// Older records can have either value of Job.Subtitles out of sync.
+func (a *App) storedSubtitleIssue(id string) string {
+	a.reads.Lock()
+	defer a.reads.Unlock()
+	if issue, ok := a.subtitleIssues[id]; ok {
+		return issue
+	}
+	t, err := get[Transcript](a.db, "transcripts", id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return missingTranscript
+	}
+	if err != nil {
+		return "原稿读取失败，请重试" // Don't cache transient read errors.
+	}
+	if a.subtitleIssues == nil {
+		a.subtitleIssues = make(map[string]string)
+	}
+	issue := t.subtitleIssue()
+	a.subtitleIssues[id] = issue
+	return issue
 }
 func (a *App) settings() (Settings, error) {
 	a.mu.Lock()
