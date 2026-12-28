@@ -539,12 +539,7 @@ func (a *App) finish(j Job, t Transcript) error {
 		return e
 	}
 	defer tx.Rollback()
-	for _, part := range t.Segments {
-		if part.Start != nil && part.End != nil {
-			j.Subtitles = true
-			break
-		}
-	}
+	j.Subtitles = t.hasSubtitles()
 	j.State = "done"
 	j.SourcePath = ""
 	if e = put(tx, "transcripts", j.ID, t); e != nil {

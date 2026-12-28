@@ -279,6 +279,13 @@ func TestExportRemembersLastDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	fallbackTarget := filepath.Join(downloadsDir, "自动控制第1讲.srt")
+	if ok, err := d.Export(ctx, id, "srt"); ok || err == nil || len(seenDefaultPaths) != 3 {
+		t.Fatalf("expected untimed transcript to be rejected before save dialog: ok=%v err=%v", ok, err)
+	}
+	start, end := int64(0), int64(1000)
+	if err := put(db, "transcripts", id, Transcript{Segments: []Segment{{&start, &end, "测试正文。"}}}); err != nil {
+		t.Fatal(err)
+	}
 	nextReturnPath = fallbackTarget
 	ok, err = d.Export(ctx, id, "srt")
 	if err != nil || !ok {
@@ -405,16 +412,41 @@ func TestBatchProofreadAndExport(t *testing.T) {
 	if err != nil || !strings.Contains(string(content2), "这里讲设置控制器。") {
 		t.Fatalf("unexpected id2 exported file: err=%v content=%q", err, string(content2))
 	}
+	// A new batch must preserve both existing notes and previous exports,
+	// including the short-ID fallback name used for duplicates.
+	for _, name := range []string{"第1讲.md", "第1讲 · 22222222.md"} {
+		if err := os.WriteFile(filepath.Join(batchOutDir, name), []byte("手写笔记"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err := d.ExportBatch(ctx, []string{id1, id2, id2}, "md")
+	if err != nil || next["exported"] != 2 || next["renamed"] != 2 {
+		t.Fatalf("repeat export: %v, %v", next, err)
+	}
+	for _, name := range []string{"第1讲.md", "第1讲 · 22222222.md"} {
+		note, err := os.ReadFile(filepath.Join(batchOutDir, name))
+		if err != nil || string(note) != "手写笔记" {
+			t.Fatalf("existing notes overwritten: %s", name)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(batchOutDir, "*.md"))
+	if err != nil || len(files) != 4 {
+		t.Fatalf("expected four distinct exports, got %v (%v)", files, err)
+	}
 
-	// 3. Subsequent batch export remembers batchOutDir and skips no-subtitle jobs for srt.
-	expSRT, err := d.ExportBatch(ctx, []string{id1, id2}, "srt")
+	// 3. Both id1 and id2 have valid times, even though id2's flag is false.
+	// Conversely id3 has a true flag but no valid interval.
+	if err := put(db, "transcripts", id3, Transcript{Segments: []Segment{{&end, &start, "倒序"}}}); err != nil {
+		t.Fatal(err)
+	}
+	expSRT, err := d.ExportBatch(ctx, []string{id1, id2, id3}, "srt")
 	if err != nil {
 		t.Fatalf("batch srt export failed: %v", err)
 	}
 	if seenOpenDefault != batchOutDir {
 		t.Fatalf("second batch export default dir = %q, want %q", seenOpenDefault, batchOutDir)
 	}
-	if expSRT["exported"] != 1 || expSRT["skippedNoSubtitles"] != 1 {
+	if expSRT["exported"] != 2 || expSRT["skippedNoSubtitles"] != 1 {
 		t.Fatalf("unexpected srt export summary: %+v", expSRT)
 	}
 }

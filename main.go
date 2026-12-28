@@ -130,6 +130,13 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 		if e != nil {
 			return nil, e
 		}
+		for i := range records {
+			if records[i].State == "done" {
+				records[i].SubtitleIssue = a.storedSubtitleIssue(records[i].ID)
+				records[i].Subtitles = records[i].SubtitleIssue == ""
+				records[i].MissingText = records[i].SubtitleIssue == missingTranscript
+			}
+		}
 		a.mu.Lock()
 		for i := range records {
 			records[i].CanQuery = records[i].CloudID != ""
@@ -418,6 +425,28 @@ func (a *App) saveExportDir(dir string) error {
 	return put(a.db, "app_meta", lastExportDirKey, dir)
 }
 
+// Both reading formats use the same snapshot as the reader. Preserve the
+// original line breaks in raw TXT, especially for untimed plain text.
+func (a *App) exportView(id, format string, t Transcript) (Transcript, bool, error) {
+	if format == "srt" {
+		return t, false, nil
+	}
+	a.mu.Lock()
+	cache, err := get[Cache](a.db, "transcript_edits", id)
+	editing := a.editingLocked(id, cache)
+	a.mu.Unlock()
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return t, false, err
+	}
+	if editing.Running && (editing.Correction || editing.Rerunning) {
+		return t, true, nil
+	}
+	if format == "txt" && !editing.Correction {
+		return t, false, nil
+	}
+	return viewTranscript(reviewableTranscript(t), cache, editing.Correction), false, nil
+}
+
 func (d Desktop) Export(ctx context.Context, id, format string) (bool, error) {
 	if !uuidPattern.MatchString(id) || (format != "md" && format != "txt" && format != "srt") {
 		return false, errors.New("导出参数无效。")
@@ -431,15 +460,17 @@ func (d Desktop) Export(ctx context.Context, id, format string) (bool, error) {
 	if e != nil {
 		return false, e
 	}
-	if format == "md" {
-		a.mu.Lock()
-		cache, _ := get[Cache](a.db, "transcript_edits", id)
-		editing := a.editingLocked(id, cache)
-		a.mu.Unlock()
-		if editing.Running && (editing.Correction || editing.Rerunning) {
-			return false, errors.New("纠错进行中，完成后可导出 Markdown。")
+	t, busy, e := a.exportView(id, format, t)
+	if e != nil {
+		return false, e
+	}
+	if busy {
+		return false, errors.New("纠错进行中，完成后可导出 Markdown 或 TXT。")
+	}
+	if format == "srt" {
+		if issue := t.subtitleIssue(); issue != "" {
+			return false, fmt.Errorf("所选文稿没有可导出的 SRT 字幕。%s。", issue)
 		}
-		t = viewTranscript(t, cache, editing.Correction)
 	}
 	name := strings.TrimSuffix(job.Name, filepath.Ext(job.Name)) + "." + format
 	path, e := saveDialog(mygo.SaveDialogOptions{
@@ -458,6 +489,12 @@ func (d Desktop) Export(ctx context.Context, id, format string) (bool, error) {
 	return true, nil
 }
 
+type exportSkip struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (map[string]any, error) {
 	if len(ids) == 0 || (format != "md" && format != "txt" && format != "srt") {
 		return nil, errors.New("导出参数无效。")
@@ -474,6 +511,7 @@ func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (
 	}
 	seen := map[string]bool{}
 	items := []exportItem{}
+	skipped := []exportSkip{}
 	skippedRunning, skippedNoSubtitles := 0, 0
 	for _, id := range ids {
 		if seen[id] {
@@ -481,33 +519,49 @@ func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (
 		}
 		seen[id] = true
 		job, e := get[Job](a.db, "jobs", id)
-		if e != nil || job.State != "done" {
+		if errors.Is(e, sql.ErrNoRows) {
+			skipped = append(skipped, exportSkip{id, "任务 " + id, "任务记录不存在"})
 			continue
 		}
-		if format == "srt" && !job.Subtitles {
-			skippedNoSubtitles++
-			continue
-		}
-		t, e := get[Transcript](a.db, "transcripts", id)
 		if e != nil {
 			return nil, e
 		}
-		if format == "md" {
-			a.mu.Lock()
-			cache, _ := get[Cache](a.db, "transcript_edits", id)
-			editing := a.editingLocked(id, cache)
-			a.mu.Unlock()
-			if editing.Running && (editing.Correction || editing.Rerunning) {
-				skippedRunning++
+		if job.State != "done" {
+			skipped = append(skipped, exportSkip{id, job.Name, "转写尚未完成"})
+			continue
+		}
+		t, e := get[Transcript](a.db, "transcripts", id)
+		if errors.Is(e, sql.ErrNoRows) {
+			if format == "srt" {
+				skippedNoSubtitles++
+			}
+			skipped = append(skipped, exportSkip{id, job.Name, missingTranscript})
+			continue
+		}
+		if e != nil {
+			return nil, e
+		}
+		if format == "srt" {
+			if issue := t.subtitleIssue(); issue != "" {
+				skippedNoSubtitles++
+				skipped = append(skipped, exportSkip{id, job.Name, issue})
 				continue
 			}
-			t = viewTranscript(t, cache, editing.Correction)
+		}
+		t, busy, e := a.exportView(id, format, t)
+		if e != nil {
+			return nil, e
+		}
+		if busy {
+			skippedRunning++
+			skipped = append(skipped, exportSkip{id, job.Name, "纠错进行中，完成后可导出 Markdown 或 TXT"})
+			continue
 		}
 		items = append(items, exportItem{job: job, content: document(job, t, format)})
 	}
 	if len(items) == 0 {
 		if skippedRunning > 0 {
-			return nil, errors.New("所选文稿正在纠错中，完成后可导出 Markdown。")
+			return nil, errors.New("所选文稿正在纠错中，完成后可导出 Markdown 或 TXT。")
 		}
 		if skippedNoSubtitles > 0 {
 			return nil, errors.New("所选文稿没有可导出的 SRT 字幕。")
@@ -526,31 +580,58 @@ func (d Desktop) ExportBatch(ctx context.Context, ids []string, format string) (
 		return map[string]any{"exported": 0, "canceled": true}, e
 	}
 	dir := paths[0]
-	usedNames := map[string]bool{}
-	for _, item := range items {
-		base := strings.TrimSuffix(item.job.Name, filepath.Ext(item.job.Name))
-		fileName := base + "." + format
-		key := strings.ToLower(fileName)
-		if usedNames[key] {
-			short := item.job.ID
-			if len(short) > 8 {
-				short = short[:8]
-			}
-			fileName = base + " · " + short + "." + format
-			key = strings.ToLower(fileName)
+	renamed := 0
+	for i, item := range items {
+		alternate, err := writeBatchFile(dir, item.job, format, item.content)
+		if err != nil {
+			return nil, fmt.Errorf("已导出 %d/%d 篇，写入「%s」失败。请检查目标文件夹。%w", i, len(items), item.job.Name, err)
 		}
-		usedNames[key] = true
-		if e = os.WriteFile(filepath.Join(dir, fileName), []byte(item.content), 0600); e != nil {
-			return nil, e
+		if alternate {
+			renamed++
 		}
 	}
 	_ = a.saveExportDir(dir)
 	return map[string]any{
 		"exported":           len(items),
+		"renamed":            renamed,
 		"dir":                dir,
+		"skipped":            skipped,
 		"skippedRunning":     skippedRunning,
 		"skippedNoSubtitles": skippedNoSubtitles,
 	}, nil
+}
+
+// Batch export has no per-file replace prompt. Claim each name atomically
+// so an existing note, symlink or concurrent export cannot be overwritten.
+func writeBatchFile(dir string, job Job, format, content string) (bool, error) {
+	name := filepath.Base(job.Name)
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	short := job.ID[:min(8, len(job.ID))]
+	for n := 0; ; n++ {
+		stem := base
+		if n > 0 {
+			stem += " · " + short
+		}
+		if n > 1 {
+			stem += fmt.Sprintf(" (%d)", n)
+		}
+		path := filepath.Join(dir, stem+"."+format)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		_, err = file.WriteString(content)
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			_ = os.Remove(path)
+		}
+		return n > 0, err
+	}
 }
 
 func legacyPath() string {
