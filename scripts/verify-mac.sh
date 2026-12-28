@@ -8,7 +8,7 @@ case "$variant" in
  *) echo "Usage: $0 [Universal|arm64|x86_64]" >&2; exit 2;;
 esac
 mnt=$(mktemp -d "$PWD/build/mount.XXXXXX")
-hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/LectureWave-1.0.3-macOS-$variant.dmg"
+hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/LectureWave-1.0.4-macOS-$variant.dmg"
 trap 'hdiutil detach "$mnt"; rmdir "$mnt"' EXIT
 test "$(readlink "$mnt/Applications")" = /Applications
 test -f "$mnt/.DS_Store"

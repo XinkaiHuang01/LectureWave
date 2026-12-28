@@ -7,19 +7,21 @@
 
 需要 **macOS 13 或更高版本**。在苹果菜单中打开「关于本机」，按芯片类型下载一个安装包。
 
-| 你的 Mac | 下载 LectureWave v1.0.3 | 大小 |
+| 你的 Mac | 下载 LectureWave v1.0.4 | 大小 |
 | --- | --- | ---: |
-| Apple M 系列芯片 | [**Apple Silicon 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-arm64.dmg) | 24.2 MiB |
-| Intel 处理器 | [**Intel 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-x86_64.dmg) | 25.1 MiB |
-| 不确定，或需要在两类 Mac 上使用 | [**通用版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.3/LectureWave-1.0.3-macOS-Universal.dmg) | 35.8 MiB |
+| Apple M 系列芯片 | [**Apple Silicon 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.4/LectureWave-1.0.4-macOS-arm64.dmg) | 24.2 MiB |
+| Intel 处理器 | [**Intel 版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.4/LectureWave-1.0.4-macOS-x86_64.dmg) | 25.1 MiB |
+| 不确定，或需要在两类 Mac 上使用 | [**通用版**](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.4/LectureWave-1.0.4-macOS-Universal.dmg) | 35.8 MiB |
 
 双击打开 DMG，将 LectureWave 拖入「应用程序」文件夹，然后从那里打开。
+
+应用采用本地临时签名（ad hoc），未使用 Developer ID 签名，也未经过 Apple 公证。首次打开时，macOS 可能提示无法验证开发者。下载后可在 [v1.0.4 发布页](https://github.com/XinkaiHuang01/LectureWave/releases/tag/v1.0.4) 核对 SHA-256 校验值。
 
 > 转写需要自己的[阿里云百炼 API Key](https://help.aliyun.com/zh/model-studio/get-api-key)。音频会上传至百炼，转写和可选的模型调用可能产生费用。
 
 ![LectureWave 工作台，使用演示数据展示课程导入、专业热词和转写记录](docs/workspace.png)
 
-上方安装包和截图对应已发布的 v1.0.3。下文介绍当前源码中的功能，界面和操作可能与已发布版本不同。
+上图展示旧版界面。新版可在「导入与转写」和「转写记录」之间切换，分别用 ⌘1 和 ⌘2 快速打开。
 
 ## 功能特性
 

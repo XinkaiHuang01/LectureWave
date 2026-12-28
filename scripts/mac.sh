@@ -9,7 +9,7 @@ cp resources/macos/Info.plist "$app/Contents/"
 cp resources/macos/AppIcon.icns resources/icon.png "$res/"
 plutil -replace LSMinimumSystemVersion -string 13.0 "$app/Contents/Info.plist"
 for key in CFBundleShortVersionString CFBundleVersion; do
- plutil -replace "$key" -string 1.0.3 "$app/Contents/Info.plist"
+ plutil -replace "$key" -string 1.0.4 "$app/Contents/Info.plist"
 done
 for arch in arm64 x86_64; do
  goarch=$arch
@@ -31,6 +31,6 @@ for exe in "$app/Contents/MacOS/LectureWave" "$res/bin/"*; do
  test "$(lipo -archs "$exe")" = "x86_64 arm64"
  otool -arch all -l "$exe" | awk '/minos/{print FILENAME,$0; n++; if ($2!=13) exit 1} END{if(n!=2) exit 1}'
 done
-dmg=release/LectureWave-1.0.3-macOS-Universal.dmg
+dmg=release/LectureWave-1.0.4-macOS-Universal.dmg
 build/dmg-env/bin/dmgbuild -s scripts/dmg.py LectureWave "$dmg"
 hdiutil verify "$dmg"

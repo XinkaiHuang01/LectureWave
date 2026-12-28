@@ -2,7 +2,7 @@
 # Produce both single-architecture installers from the verified universal DMG.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-base=release/LectureWave-1.0.3-macOS
+base=release/LectureWave-1.0.4-macOS
 hdiutil verify "$base-Universal.dmg"
 mnt=$(mktemp -d "$PWD/build/source.XXXXXX")
 hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "$base-Universal.dmg"
