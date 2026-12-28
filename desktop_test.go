@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +31,9 @@ func TestDesktopWorkflow(t *testing.T) {
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &App{db: db, root: root, key: "sk-testproofread", ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
+	// Cloud polling validates the key format even with the local transport.
+	mockKey := "sk-" + strings.Repeat("x", 6)
+	a := &App{db: db, root: root, key: mockKey, ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
 	d := Desktop{a}
 	enabled := true
 	if e = put(db, "settings", 2, Settings{APIBase: defaultBase, SuggestionModel: defaultModel, AutoFill: &enabled}); e != nil {
@@ -38,12 +42,13 @@ func TestDesktopWorkflow(t *testing.T) {
 	oldHTTP := cloudHTTP
 	defer func() { cloudHTTP = oldHTTP }()
 	replies := []string{}
-	calls := 0
+	suggestions, submissions, corrections := 0, 0, 0
+	wantTerms := []string{"数字控制器", "根轨迹"}
 	cloudHTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		replies = append(replies, r.URL.Path)
 		switch r.URL.Path {
 		case "/api/v1/uploads":
-			if r.Header.Get("Authorization") != "Bearer sk-testproofread" {
+			if r.Header.Get("Authorization") != "Bearer "+mockKey {
 				t.Error("bad authorization")
 			}
 			return jsonResponse(200, `{"data":{"upload_host":"https://sample.oss-cn-beijing.aliyuncs.com","upload_dir":"sample","oss_access_key_id":"id","signature":"sig","policy":"private","x_oss_object_acl":"private","x_oss_forbid_overwrite":true,"max_file_size_mb":5}}`), nil
@@ -69,6 +74,7 @@ func TestDesktopWorkflow(t *testing.T) {
 			}
 			return jsonResponse(200, `{}`), nil
 		case "/api/v1/services/audio/asr/transcription":
+			submissions++
 			if r.Header.Get("X-DashScope-Async") != "enable" {
 				t.Error("missing async")
 			}
@@ -76,7 +82,8 @@ func TestDesktopWorkflow(t *testing.T) {
 				Model      string
 				Parameters struct{ Vocabulary map[string]int }
 			}
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.Model != "fun-asr" || input.Parameters.Vocabulary["数字控制器"] != 4 {
+			want := map[string]int{"数字控制器": 4, "根轨迹": 4}
+			if json.NewDecoder(r.Body).Decode(&input) != nil || input.Model != "fun-asr" || !maps.Equal(input.Parameters.Vocabulary, want) {
 				t.Error("wrong ASR request")
 			}
 			return jsonResponse(200, `{"output":{"task_id":"12345678-1234-1234-1234-123456789abc"}}`), nil
@@ -85,7 +92,19 @@ func TestDesktopWorkflow(t *testing.T) {
 		case "/result":
 			return jsonResponse(200, `{"transcripts":[{"text":"嗯。 这里讲设置控制器。","sentences":[{"begin_time":100,"end_time":500,"text":"嗯。"},{"begin_time":550,"end_time":1000,"text":"这里讲设置控制器。"}]}]}`), nil
 		case "/compatible-mode/v1/chat/completions":
-			calls++
+			var input struct{ Messages []struct{ Content string } }
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.Messages) != 2 {
+				return nil, fmt.Errorf("invalid model request")
+			}
+			if input.Messages[0].Content == suggestPrompt {
+				suggestions++
+				if input.Messages[1].Content != `{"course":"自动控制原理"}` {
+					t.Errorf("expected only the supplied course name, got %q", input.Messages[1].Content)
+				}
+				body := `{"course":"其他课程","terms":["数字控制器","根轨迹","数字控制器"]}`
+				return jsonResponse(200, `{"choices":[{"finish_reason":"stop","message":{"content":`+mustJSON(body)+`}}]}`), nil
+			}
+			corrections++
 			return jsonResponse(200, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"edits\":[{\"id\":1,\"from\":\"设置控制器\",\"to\":\"数字控制器\"}],\"fillers\":[]}"}}]}`), nil
 		default:
 			return nil, fmt.Errorf("unexpected endpoint %s", r.URL.Path)
@@ -104,12 +123,36 @@ func TestDesktopWorkflow(t *testing.T) {
 		t.Fatalf("picker: %+v %v", items, e)
 	}
 	id := "87654321-1234-1234-1234-123456789abc"
-	if _, e = d.Enqueue(video, id, "自动控制原理", "数字控制器"); e != nil {
+	if _, err := d.Enqueue(video, id, "自动控制原理", "、 , "); err == nil || !strings.Contains(err.Error(), "热词") {
+		t.Fatal("automatic mode accepted an empty vocabulary")
+	}
+	result, e := d.Request(ctx, "suggestions", "POST", []byte(`{"course":"自动控制原理","fileName":"课回放.mp4"}`))
+	if e != nil {
+		t.Fatal(e)
+	}
+	suggested := result.(map[string]any)
+	terms := suggested["terms"].([]string)
+	if suggested["course"] != "自动控制原理" || !slices.Equal(terms, wantTerms) {
+		t.Fatal("unexpected suggestions", suggested)
+	}
+	if _, e = d.Enqueue(video, id, suggested["course"].(string), strings.Join(terms, "、")); e != nil {
 		t.Fatal(e)
 	}
 	queued, _ := get[Job](db, "jobs", id)
-	if queued.SourcePath != video || queued.State != "queued" {
+	if queued.SourcePath != video || queued.State != "queued" || !slices.Equal(queued.Terms, wantTerms) {
 		t.Fatal(queued)
+	}
+	// A retry must reuse the stored vocabulary without another suggestion call.
+	queued.State, queued.Retryable = "failed", true
+	if err := put(db, "jobs", id, queued); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.retryJob(id); err != nil {
+		t.Fatal(err)
+	}
+	queued, e = get[Job](db, "jobs", id)
+	if e != nil || queued.State != "queued" || !slices.Equal(queued.Terms, wantTerms) || len(replies) != 1 {
+		t.Fatal("retry lost the saved vocabulary or regenerated it")
 	}
 	s, _ := a.settings()
 	a.prepare(queued, s)
@@ -148,8 +191,8 @@ func TestDesktopWorkflow(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if calls != 1 {
-		t.Fatalf("cached result made %d calls: %v", calls, replies)
+	if suggestions != 1 || submissions != 1 || corrections != 1 {
+		t.Fatalf("expected one suggestion, transcription and correction: %v", replies)
 	}
 }
 
@@ -271,7 +314,7 @@ func TestBatchProofreadAndExport(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &App{db: db, root: root, key: "sk-testbatch", ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
+	a := &App{db: db, root: root, key: "offline", ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
 	d := Desktop{a}
 
 	id1 := "11111111-1234-1234-1234-123456789abc"

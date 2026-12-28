@@ -22,7 +22,7 @@ import (
 var frontend embed.FS
 
 var workspaceChanged = mygo.NewEvent[bool]("lecturewave:changed")
-var jobRoute = regexp.MustCompile(`^jobs/([0-9a-f-]{36})/(result|editing|retry|cancel)$`)
+var jobRoute = regexp.MustCompile(`^jobs/([0-9a-f-]{36})/(result|editing|retry|cancel|reviewed)$`)
 var saveDialog = mygo.Dialog.Save
 var openDialog = mygo.Dialog.Open
 
@@ -44,6 +44,14 @@ func (d Desktop) Select(ctx context.Context, folder bool) ([]LocalFile, error) {
 func (d Desktop) Dropped(paths []string) ([]LocalFile, error) { return pathsToFiles(paths) }
 func (d Desktop) Enqueue(path, id, course, terms string) (map[string]string, error) {
 	return d.app.addJob(path, id, course, terms)
+}
+func (d Desktop) ConfirmSource(path, id, course, terms, previous string) (map[string]string, error) {
+	for _, match := range strings.Split(previous, ",") {
+		if !uuidPattern.MatchString(match) {
+			return nil, errors.New("请重新核查文件。")
+		}
+	}
+	return d.app.importJob(path, id, course, terms, previous)
 }
 
 func (d Desktop) Request(ctx context.Context, path, method string, body json.RawMessage) (any, error) {
@@ -127,6 +135,8 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 			records[i].CanQuery = records[i].CloudID != ""
 			records[i].CloudID = ""
 			records[i].SourcePath = ""
+			records[i].SourceDigest = ""
+			records[i].AllowSource = ""
 			records[i].APIBase = ""
 			records[i].Terms = nil
 			if records[i].State == "done" {
@@ -220,24 +230,11 @@ func (d Desktop) Request(ctx context.Context, path, method string, body json.Raw
 	if e != nil {
 		return nil, errors.New("没有找到这项任务。")
 	}
-	if matches[2] == "cancel" && method == "POST" {
-		return map[string]string{"id": job.ID}, a.cancelJob(job.ID)
+	if (matches[2] == "cancel" || matches[2] == "reviewed") && method == "POST" {
+		return map[string]string{"id": job.ID}, a.cancelJob(job.ID, matches[2] == "reviewed")
 	}
 	if matches[2] == "retry" && method == "POST" {
-		switch {
-		case (job.State == "recognizing" || job.State == "uncertain") && job.CloudID != "":
-			job.NextQuery = 0
-		case job.State == "failed" && job.Retryable && job.SourcePath != "":
-			job.State = "queued"
-			job.Message = ""
-		default:
-			return nil, errors.New("目前无法重试，请重新检查源文件。")
-		}
-		if e = a.setJob(job); e != nil {
-			return nil, e
-		}
-		a.notifyWorker()
-		return map[string]string{"id": job.ID}, nil
+		return map[string]string{"id": job.ID}, a.retryJob(job.ID)
 	}
 	if job.State != "done" {
 		return nil, errors.New("文稿尚未生成。")

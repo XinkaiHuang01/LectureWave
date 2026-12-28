@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -197,7 +198,9 @@ func uploadAudio(ctx context.Context, s Settings, jobID, path string) (string, e
 	if mb, _ := p.MaxMB.Float64(); mb > 0 && float64(info.Size()) > mb*1024*1024 {
 		return "", errors.New("提取的音频超过百炼允许的上传大小，请分段。")
 	}
-	name := "lecture-" + jobID + ".mp3"
+	// A missing upload acknowledgement does not mean storage rejected the
+	// object. Keep private/no-overwrite policy and give each attempt its own key.
+	name := "lecture-" + jobID + "-" + rand.Text() + ".mp3"
 	key := strings.TrimRight(p.Dir, "/") + "/" + name
 	// Build the multipart prefix and suffix once, then stream the file with a known Content-Length.
 	var layout bytes.Buffer

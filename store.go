@@ -27,23 +27,26 @@ type Settings struct {
 	AutoFill        *bool  `json:"autoFill,omitempty"`
 }
 type Job struct {
-	ID         string        `json:"id"`
-	Name       string        `json:"name"`
-	Course     string        `json:"course"`
-	Terms      []string      `json:"terms"`
-	Provider   string        `json:"provider"`
-	Size       int64         `json:"size"`
-	State      string        `json:"state"`
-	Duration   float64       `json:"duration,omitempty"`
-	Subtitles  bool          `json:"subtitles"`
-	Retryable  bool          `json:"retryable"`
-	CanQuery   bool          `json:"canQuery"`
-	Message    string        `json:"message,omitempty"`
-	CloudID    string        `json:"cloudId,omitempty"`
-	APIBase    string        `json:"apiBase,omitempty"`
-	SourcePath string        `json:"sourcePath,omitempty"`
-	NextQuery  int64         `json:"nextQuery,omitempty"`
-	Editing    *EditingState `json:"editing,omitempty"`
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Course       string        `json:"course"`
+	Terms        []string      `json:"terms"`
+	Provider     string        `json:"provider"`
+	Size         int64         `json:"size"`
+	State        string        `json:"state"`
+	Duration     float64       `json:"duration,omitempty"`
+	Subtitles    bool          `json:"subtitles"`
+	Retryable    bool          `json:"retryable"`
+	CanQuery     bool          `json:"canQuery"`
+	Message      string        `json:"message,omitempty"`
+	CloudID      string        `json:"cloudId,omitempty"`
+	APIBase      string        `json:"apiBase,omitempty"`
+	SourcePath   string        `json:"sourcePath,omitempty"`
+	SourceDigest string        `json:"sourceDigest,omitempty"`
+	AllowSource  string        `json:"allowSource,omitempty"`
+	SubmittedAt  int64         `json:"submittedAt,omitempty"`
+	NextQuery    int64         `json:"nextQuery,omitempty"`
+	Editing      *EditingState `json:"editing,omitempty"`
 }
 type Segment struct {
 	Start *int64 `json:"start_time"`

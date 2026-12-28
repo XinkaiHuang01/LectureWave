@@ -81,7 +81,79 @@ func pathsToFiles(paths []string) ([]LocalFile, error) {
 	return list, nil
 }
 
+// A fresh import has a fresh UUID. Check the source as well, including
+// unresolved submissions from earlier runs. Call under a.mu when enqueuing.
+func (a *App) checkSource(j Job, preparing bool) error {
+	rows, err := a.db.Query(`SELECT record FROM jobs WHERE id<>? AND
+		json_extract(record,'$.state') IN ('queued','extracting','sending','submitting','recognizing','uncertain') ORDER BY id`, j.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var info os.FileInfo
+	var matches []string
+	var message string
+	for rows.Next() {
+		var raw []byte
+		var other Job
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &other); err != nil {
+			return err
+		}
+		if preparing && other.State == "queued" {
+			continue
+		}
+		samePath := filepath.Clean(j.SourcePath) == filepath.Clean(other.SourcePath)
+		if other.State == "uncertain" && other.CloudID == "" {
+			if err := submissionConflict(j, other, samePath); err != nil {
+				var warning *sourceWarning
+				if !errors.As(err, &warning) {
+					return err
+				}
+				matches = append(matches, warning.id)
+				message = warning.message
+			}
+			continue
+		}
+		if other.SourcePath == "" {
+			continue
+		}
+		if !samePath {
+			if j.Size != other.Size {
+				continue
+			}
+			if info == nil {
+				info, _ = os.Stat(j.SourcePath)
+			}
+			if info == nil || info.Size() != other.Size {
+				continue
+			}
+			old, err := os.Stat(other.SourcePath)
+			if err != nil || !os.SameFile(info, old) {
+				continue
+			}
+		}
+		return errors.New("该文件已有进行中的任务，请在转写记录中查看。")
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(matches) > 0 && strings.Join(matches, ",") != j.AllowSource {
+		if len(matches) > 1 {
+			message = "有 " + strconv.Itoa(len(matches)) + " 项待核查记录可能与此文件重复，无法确认内容一致，原任务可能已计费。"
+		}
+		return &sourceWarning{strings.Join(matches, ","), message}
+	}
+	return nil
+}
+
 func (a *App) addJob(path, id, course, words string) (map[string]string, error) {
+	return a.importJob(path, id, course, words, "")
+}
+
+func (a *App) importJob(path, id, course, words, previous string) (map[string]string, error) {
 	s, e := a.settings()
 	if e != nil {
 		return nil, e
@@ -102,10 +174,33 @@ func (a *App) addJob(path, id, course, words string) (map[string]string, error) 
 		return nil, e
 	}
 	terms := splitTerms(words)
+	if len(terms) == 0 && s.AutoFill != nil && *s.AutoFill {
+		return nil, errors.New("尚未取得专业热词。请重新生成、手动填写，或关闭自动填写后再开始转写。")
+	}
 	if len(terms) > 40 || utf8.RuneCountInString(strings.Join(terms, "")) > 350 {
 		return nil, errors.New("请将热词限制在 40 个、共 350 字以内。")
 	}
 	j := Job{ID: id, Name: cleanName(f.Name, 150), Course: first(cleanName(course, 50), "未分类"), Terms: terms, Provider: "bailian", Size: f.Size, State: "queued", SourcePath: f.Path}
+	j.SourceDigest, e = readSource(f.Path, f.Size)
+	if e != nil {
+		return nil, e
+	}
+	j.AllowSource = previous
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	// Another call can have completed while we read the bounded sample.
+	if _, e := get[Job](a.db, "jobs", id); e == nil {
+		return map[string]string{"id": id}, nil
+	} else if !errors.Is(e, sql.ErrNoRows) {
+		return nil, e
+	}
+	if e = a.checkSource(j, false); e != nil {
+		var warning *sourceWarning
+		if errors.As(e, &warning) {
+			return map[string]string{"warning": warning.message, "previous": warning.id}, nil
+		}
+		return nil, e
+	}
 	if e = put(a.db, "jobs", id, j); e != nil {
 		return nil, e
 	}
@@ -187,7 +282,7 @@ func (a *App) beginJob(id string) (context.Context, func(), bool) {
 		delete(a.jobCancels, id)
 		current, _ := get[Job](a.db, "jobs", id)
 		a.mu.Unlock()
-		if current.State == "canceled" {
+		if current.State == "canceled" || current.State == "closed" {
 			_ = os.RemoveAll(filepath.Join(a.root, "media", id))
 		}
 	}, true
@@ -219,27 +314,39 @@ func (a *App) cancelRemote(job Job) {
 	a.changed()
 }
 
-func (a *App) cancelJob(id string) error {
+func (a *App) cancelJob(id string, reviewed bool) error {
 	a.mu.Lock()
 	job, err := get[Job](a.db, "jobs", id)
 	if err != nil {
 		a.mu.Unlock()
 		return err
 	}
-	if job.State == "canceled" {
+	if (job.State == "canceled" && !reviewed) || (job.State == "closed" && reviewed) {
 		a.mu.Unlock()
 		return nil
+	}
+	if job.State == "submitting" {
+		a.mu.Unlock()
+		return errors.New("正在等待百炼返回任务编号，请稍后查看提交结果。")
+	}
+	if reviewed != (job.State == "uncertain" && job.CloudID == "") {
+		a.mu.Unlock()
+		return errors.New("请先核查原任务的提交和计费情况。")
 	}
 	if !cancellableJob(job.State) {
 		a.mu.Unlock()
 		return errors.New("任务已结束。")
 	}
-	if job.State == "submitting" || job.CloudID != "" || job.State == "uncertain" {
+	job.State = "canceled"
+	job.SourceDigest, job.AllowSource = "", ""
+	if reviewed {
+		job.State = "closed"
+		job.Message = "仅结束本地跟踪，未撤销云端任务。重新导入可能再次计费。"
+	} else if job.CloudID != "" {
 		job.Message = "已停止本地处理，已提交的云端任务可能继续执行。"
 	} else {
 		job.Message = ""
 	}
-	job.State = "canceled"
 	job.Retryable = false
 	err = put(a.db, "jobs", id, job)
 	cancel := a.jobCancels[id]
@@ -261,10 +368,45 @@ func (a *App) cancelJob(id string) error {
 	return nil
 }
 
+// Re-read under the same lock as cancellation and completion. A delayed
+// retry must never rewind a newer worker state or enqueue a submitted job.
+func (a *App) retryJob(id string) error {
+	a.mu.Lock()
+	j, err := get[Job](a.db, "jobs", id)
+	if err == nil {
+		switch {
+		case (j.State == "recognizing" || j.State == "uncertain") && j.CloudID != "":
+			j.NextQuery = 0
+			j.State, j.Message = "recognizing", ""
+		case j.State == "failed" && j.Retryable && j.SourcePath != "" && j.CloudID == "":
+			j.AllowSource = ""
+			if err = a.checkSource(j, false); err != nil {
+				var warning *sourceWarning
+				if errors.As(err, &warning) {
+					err = errors.New(warning.message + "请重新选择文件，单独核查。")
+				}
+				break
+			}
+			j.State, j.Message, j.Retryable = "queued", "", false
+		default:
+			err = errors.New("任务状态已变化，无法重试。请查看最新进度。")
+		}
+	}
+	if err == nil {
+		err = put(a.db, "jobs", id, j)
+	}
+	a.mu.Unlock()
+	if err == nil {
+		a.notifyWorker()
+		a.changed()
+	}
+	return err
+}
+
 func (a *App) setJob(j Job) error {
 	a.mu.Lock()
 	current, e := get[Job](a.db, "jobs", j.ID)
-	if e == nil && current.State == "canceled" {
+	if e == nil && (current.State == "canceled" || current.State == "closed") {
 		e = context.Canceled
 	}
 	if e == nil {
@@ -282,6 +424,13 @@ func (a *App) prepare(j Job, s Settings) {
 		return
 	}
 	defer done()
+	// A worker may still hold an old queue snapshot. Re-read only after
+	// acquiring this job's exclusive slot, before extracting or submitting.
+	current, err := get[Job](a.db, "jobs", j.ID)
+	if err != nil || current.State != "queued" || current.CloudID != "" {
+		return
+	}
+	j = current
 	j.State = "extracting"
 	j.Message = ""
 	j.Retryable = false
@@ -297,6 +446,27 @@ func (a *App) prepare(j Job, s Settings) {
 		j.Retryable = retry
 		_ = a.setJob(j)
 	}
+	// Older versions could leave a duplicate in the queue at shutdown.
+	digest, err := readSource(j.SourcePath, j.Size)
+	if err != nil {
+		failed(err, true)
+		return
+	}
+	if j.SourceDigest != "" && j.SourceDigest != digest {
+		failed(errors.New("排队期间文件内容已变化，请重新选择。"), false)
+		return
+	}
+	j.SourceDigest = digest
+	if err := a.checkSource(j, true); err != nil {
+		var warning *sourceWarning
+		if errors.As(err, &warning) {
+			failed(errors.New(warning.message+"请重新选择文件，单独核查。"), false)
+			return
+		}
+		failed(err, true)
+		return
+	}
+	j.AllowSource = ""
 	file, duration, e := a.extract(ctx, j)
 	if e != nil {
 		failed(e, true)
@@ -313,6 +483,7 @@ func (a *App) prepare(j Job, s Settings) {
 		return
 	}
 	j.State = "submitting"
+	j.SubmittedAt = time.Now().UnixMilli()
 	if a.setJob(j) != nil {
 		return
 	}
@@ -329,6 +500,7 @@ func (a *App) prepare(j Job, s Settings) {
 		return
 	}
 	j.CloudID = id
+	j.SourceDigest = ""
 	j.APIBase = s.APIBase
 	j.State = "recognizing"
 	j.NextQuery = time.Now().Add(6 * time.Second).UnixMilli()
@@ -345,9 +517,10 @@ func (a *App) finish(j Job, t Transcript) error {
 	if e != nil {
 		return e
 	}
-	if current.State == "canceled" {
+	if current.State == "canceled" || current.State == "closed" {
 		return context.Canceled
 	}
+	j.Message = ""
 	course := j.Course
 	if course == "." || course == ".." || course == "" {
 		course = "未分类"
@@ -404,7 +577,8 @@ func (a *App) checkCloud(j Job, s Settings) {
 	}
 	if e != nil {
 		j.NextQuery = time.Now().Add(30 * time.Second).UnixMilli()
-		j.Message = "查询暂时失败，将继续查询原任务。"
+		j.State = "uncertain"
+		j.Message = "查询暂时失败。稍后会自动查询原任务，也可手动查询，不会重新提交。"
 		_ = a.setJob(j)
 		return
 	}
@@ -418,6 +592,15 @@ func (a *App) workers() error {
 		return e
 	}
 	for _, j := range stored {
+		if j.CloudID != "" && (j.State == "queued" || j.State == "extracting" || j.State == "sending" || j.State == "submitting") {
+			j.State = "uncertain"
+			j.Message = "已有云端任务编号，将继续查询原任务。"
+			j.Retryable = false
+			if err := a.setJob(j); err != nil {
+				return err
+			}
+			continue
+		}
 		if j.State == "extracting" || j.State == "sending" {
 			j.State = "queued"
 			_ = a.setJob(j)
