@@ -13,9 +13,10 @@ for arch in arm64 x86_64; do
  stage=$(mktemp -d "$PWD/build/_split-$arch.XXXXXX")
  app="$stage/LectureWave.app"
  ditto "$src" "$app"
- for path in Contents/MacOS/LectureWave Contents/Resources/bin/{ffmpeg,ffprobe}; do
-  lipo "$src/$path" -thin "$arch" -output "$app/$path"
-  if [[ "$path" == Contents/Resources/* ]]; then codesign -fs - "$app/$path"; fi
+ for input in "$src/Contents/Frameworks/"*.dylib "$src/Contents/Helpers/"{ffmpeg,ffprobe} "$src/Contents/MacOS/LectureWave"; do
+  output="$app/${input#"$src/"}"
+  lipo "$input" -thin "$arch" -output "$output"
+  if [[ "$input" != */MacOS/LectureWave ]]; then codesign -fs - "$output"; fi
  done
  codesign -fs - "$app"
  codesign --verify --deep --strict "$app"

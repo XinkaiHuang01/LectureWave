@@ -7,7 +7,7 @@
 *.dmg
 /resources/bin/
 /bundle-media.py
-/qa/*.aiff
+/internal/app/testdata/*.aiff
 *.sqlite*
 *.db
 .env*

@@ -6,7 +6,7 @@
 
 ## 制作方式
 
-两幅无文字的纸船版画由内置 imagegen 生成。原图随 Go 程序嵌入。窗口在运行时使用 MyGo 绘制文字、控件和动效，所有交互区域均独立于位图。
+两幅无文字的纸船版画由内置 imagegen 生成。macOS 应用将原图放在 `Contents/Resources`，Apple 芯片和 Intel 共用同一份。Windows 和独立运行的 Go 程序将原图嵌入可执行文件。窗口在运行时使用 MyGo 绘制文字、控件和动效，所有交互区域均独立于位图。
 
 ## 日出 · [resources/dawn.png](../resources/dawn.png)
 
