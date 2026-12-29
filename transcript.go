@@ -355,24 +355,51 @@ func stamp(ms int64, srt bool) string {
 	}
 	return text
 }
+
+// A change uses the index of the paragraph as displayed. An omitted
+// paragraph points to the next surviving one, or the end of the document.
+type transcriptChange struct {
+	Row           int
+	Start         *int64
+	Before, After string
+}
+
 func viewTranscript(t Transcript, c Cache, filter bool) Transcript {
-	result := Transcript{Text: t.Text, Segments: []Segment{}}
+	return renderTranscript(t, c, filter, nil)
+}
+
+func renderTranscript(t Transcript, c Cache, filter bool, detail *TranscriptView) Transcript {
+	result := Transcript{Text: t.Text, Segments: make([]Segment, 0, len(t.Segments))}
 	reading := filter && c.Enabled && c.Done
 	for i, segment := range t.Segments {
-		if reading {
-			if text, ok := c.Replacements[i]; ok {
+		original := segment.Text
+		if c.Done && (reading || detail != nil) {
+			text, ok := c.Replacements[i]
+			if !ok {
+				text = original
+			}
+			text = cleanSpoken(text)
+			if strings.TrimSpace(text) == "" || plainPause(text) {
+				text = ""
+			}
+			if detail != nil && original != text && strings.TrimSpace(original) != "" {
+				detail.Changes = append(detail.Changes, transcriptChange{Row: len(result.Segments), Start: segment.Start, Before: original, After: text})
+			}
+			if reading {
 				segment.Text = text
 			}
-			segment.Text = cleanSpoken(segment.Text)
 		}
-		if strings.TrimSpace(segment.Text) == "" || (reading && plainPause(segment.Text)) {
+		if strings.TrimSpace(segment.Text) == "" {
 			continue
 		}
-		if segment.Text != t.Segments[i].Text {
+		if segment.Text != original {
 			if result.Originals == nil {
 				result.Originals = make(map[int]string)
 			}
-			result.Originals[len(result.Segments)] = t.Segments[i].Text
+			result.Originals[len(result.Segments)] = original
+		}
+		if detail != nil {
+			detail.Sources = append(detail.Sources, i)
 		}
 		result.Segments = append(result.Segments, segment)
 	}
@@ -381,6 +408,7 @@ func viewTranscript(t Transcript, c Cache, filter bool) Transcript {
 	}
 	return result
 }
+
 func (s Segment) validSubtitle() bool {
 	return s.Start != nil && s.End != nil && *s.Start >= 0 && *s.End > *s.Start && strings.TrimSpace(s.Text) != ""
 }

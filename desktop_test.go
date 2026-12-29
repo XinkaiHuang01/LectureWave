@@ -34,7 +34,7 @@ func TestDesktopWorkflow(t *testing.T) {
 	// Cloud polling validates the key format even with the local transport.
 	mockKey := "sk-" + strings.Repeat("x", 6)
 	a := &App{db: db, root: root, key: mockKey, ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
-	d := Desktop{a}
+
 	enabled := true
 	if e = put(db, "settings", 2, Settings{APIBase: defaultBase, SuggestionModel: defaultModel, AutoFill: &enabled}); e != nil {
 		t.Fatal(e)
@@ -123,19 +123,22 @@ func TestDesktopWorkflow(t *testing.T) {
 		t.Fatalf("picker: %+v %v", items, e)
 	}
 	id := "87654321-1234-1234-1234-123456789abc"
-	if _, err := d.Enqueue(video, id, "自动控制原理", "、 , "); err == nil || !strings.Contains(err.Error(), "热词") {
+	if _, err := a.addJob(video, id, "自动控制原理", "、 , "); err == nil || !strings.Contains(err.Error(), "热词") {
 		t.Fatal("automatic mode accepted an empty vocabulary")
 	}
-	result, e := d.Request(ctx, "suggestions", "POST", []byte(`{"course":"自动控制原理","fileName":"课回放.mp4"}`))
+	settings, e := a.settings()
 	if e != nil {
 		t.Fatal(e)
 	}
-	suggested := result.(map[string]any)
-	terms := suggested["terms"].([]string)
-	if suggested["course"] != "自动控制原理" || !slices.Equal(terms, wantTerms) {
+	suggested, e := suggest(ctx, settings, map[string]string{"course": "自动控制原理"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	terms := suggested.Terms
+	if suggested.Course != "自动控制原理" || !slices.Equal(terms, wantTerms) {
 		t.Fatal("unexpected suggestions", suggested)
 	}
-	if _, e = d.Enqueue(video, id, suggested["course"].(string), strings.Join(terms, "、")); e != nil {
+	if _, e = a.addJob(video, id, suggested.Course, strings.Join(terms, "、")); e != nil {
 		t.Fatal(e)
 	}
 	queued, _ := get[Job](db, "jobs", id)
@@ -169,7 +172,7 @@ func TestDesktopWorkflow(t *testing.T) {
 	if len(transcript.Segments) != 2 {
 		t.Fatal(transcript)
 	}
-	if _, e = d.Request(ctx, "jobs/"+id+"/editing", "POST", []byte(`{"correction":true}`)); e != nil {
+	if e = a.edit(id, EditRequest{Correction: new(true)}); e != nil {
 		t.Fatal(e)
 	}
 	a.wg.Wait()
@@ -186,8 +189,8 @@ func TestDesktopWorkflow(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(root, "文稿", "自动控制原理", "课回放 · 87654321.md")); e != nil {
 		t.Fatal(e)
 	}
-	for _, body := range []string{`{"correction":false}`, `{"correction":true}`} {
-		if _, e = d.Request(ctx, "jobs/"+id+"/editing", "POST", []byte(body)); e != nil {
+	for _, enabled := range []bool{false, true} {
+		if e = a.edit(id, EditRequest{Correction: &enabled}); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -219,7 +222,7 @@ func TestExportRemembersLastDirectory(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := &App{db: db, root: root, ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
-	d := Desktop{a}
+	d := Desktop{app: a}
 
 	id := "87654321-1234-1234-1234-123456789abc"
 	if err := put(db, "jobs", id, Job{ID: id, Name: "自动控制第1讲.mp4", Course: "自动控制原理", State: "done"}); err != nil {
@@ -322,7 +325,7 @@ func TestBatchProofreadAndExport(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := &App{db: db, root: root, key: "offline", ctx: ctx, cancel: cancel, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
-	d := Desktop{a}
+	d := Desktop{app: a}
 
 	id1 := "11111111-1234-1234-1234-123456789abc"
 	id2 := "22222222-1234-1234-1234-123456789abc"
@@ -355,13 +358,12 @@ func TestBatchProofreadAndExport(t *testing.T) {
 	})}
 
 	// 1. Batch proofread id1 (not started) and id3 (already done); id2 is unselected.
-	payload, _ := json.Marshal(map[string]any{"ids": []string{id1, id3}})
-	res, err := d.Request(ctx, "jobs/editing", "POST", payload)
+	summary, err := a.proofreadBatch([]string{id1, id3})
 	if err != nil {
 		t.Fatalf("batch editing failed: %v", err)
 	}
-	summary := res.(map[string]any)
-	if summary["started"] != 1 || summary["alreadyDone"] != 1 {
+
+	if summary.Started != 1 || summary.AlreadyDone != 1 {
 		t.Fatalf("unexpected batch editing summary: %+v", summary)
 	}
 	a.wg.Wait()
@@ -370,11 +372,11 @@ func TestBatchProofreadAndExport(t *testing.T) {
 	}
 
 	// Verify GET jobs includes Editing state for done jobs.
-	jobsRes, err := d.Request(ctx, "jobs", "GET", nil)
+	records, err := a.records()
 	if err != nil {
 		t.Fatal(err)
 	}
-	records := jobsRes.([]Job)
+
 	byID := map[string]Job{}
 	for _, r := range records {
 		byID[r.ID] = r
@@ -401,7 +403,7 @@ func TestBatchProofreadAndExport(t *testing.T) {
 	if seenOpenDefault != downloadsDir {
 		t.Fatalf("batch export default dir = %q, want %q", seenOpenDefault, downloadsDir)
 	}
-	if expRes["exported"] != 2 {
+	if expRes.Exported != 2 {
 		t.Fatalf("unexpected export summary: %+v", expRes)
 	}
 	content1, err := os.ReadFile(filepath.Join(batchOutDir, "第1讲.md"))
@@ -420,7 +422,7 @@ func TestBatchProofreadAndExport(t *testing.T) {
 		}
 	}
 	next, err := d.ExportBatch(ctx, []string{id1, id2, id2}, "md")
-	if err != nil || next["exported"] != 2 || next["renamed"] != 2 {
+	if err != nil || next.Exported != 2 || next.Renamed != 2 {
 		t.Fatalf("repeat export: %v, %v", next, err)
 	}
 	for _, name := range []string{"第1讲.md", "第1讲 · 22222222.md"} {
@@ -446,7 +448,7 @@ func TestBatchProofreadAndExport(t *testing.T) {
 	if seenOpenDefault != batchOutDir {
 		t.Fatalf("second batch export default dir = %q, want %q", seenOpenDefault, batchOutDir)
 	}
-	if expSRT["exported"] != 2 || expSRT["skippedNoSubtitles"] != 1 {
+	if expSRT.Exported != 2 || expSRT.SkippedNoSubtitles != 1 {
 		t.Fatalf("unexpected srt export summary: %+v", expSRT)
 	}
 }

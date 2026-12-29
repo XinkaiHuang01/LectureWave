@@ -20,11 +20,8 @@ const demuxers = "mov,matroska,webm,avi,mpegts,mp3,wav,aac,ogg,flac,asf,flv,mpeg
 const maxSize = 5 << 30
 
 type LocalFile struct {
-	Path     string `json:"path"`
-	Name     string `json:"name"`
-	Relative string `json:"webkitRelativePath,omitempty"`
-	Size     int64  `json:"size"`
-	Modified int64  `json:"lastModified"`
+	Path, Name, Relative string
+	Size, Modified       int64
 }
 
 func inspectPath(path, relative string) (LocalFile, error) {
@@ -34,7 +31,7 @@ func inspectPath(path, relative string) (LocalFile, error) {
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxSize {
-		return file, errors.New("文件为空、不可访问或超过 5 GB。")
+		return file, errors.New("文件为空、不可访问或超过 5 GiB。")
 	}
 	return LocalFile{path, filepath.Base(path), relative, info.Size(), info.ModTime().UnixMilli()}, nil
 }
@@ -76,7 +73,7 @@ func pathsToFiles(paths []string) ([]LocalFile, error) {
 		}
 	}
 	if len(paths) > 0 && len(list) == 0 {
-		return nil, errors.New("没有找到可转写且未超过 5 GB 的音视频文件。")
+		return nil, errors.New("没有找到可转写且未超过 5 GiB 的音视频文件。")
 	}
 	return list, nil
 }
@@ -135,7 +132,7 @@ func (a *App) checkSource(j Job, preparing bool) error {
 				continue
 			}
 		}
-		return errors.New("该文件已有进行中的任务，请在转写记录中查看。")
+		return errors.New("该文件已有进行中的任务，请在文稿库中查看。")
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -149,64 +146,77 @@ func (a *App) checkSource(j Job, preparing bool) error {
 	return nil
 }
 
-func (a *App) addJob(path, id, course, words string) (map[string]string, error) {
+// A possible duplicate is never queued until the user confirms the exact
+// set of unresolved submissions reported by checkSource.
+type ImportResult struct {
+	ID, Warning, Previous string
+}
+
+func (a *App) addJob(path, id, course, words string) (ImportResult, error) {
 	return a.importJob(path, id, course, words, "")
 }
 
-func (a *App) importJob(path, id, course, words, previous string) (map[string]string, error) {
+func (a *App) importJob(path, id, course, words, previous string) (ImportResult, error) {
+	if previous != "" {
+		for _, match := range strings.Split(previous, ",") {
+			if !uuidPattern.MatchString(match) {
+				return ImportResult{}, errors.New("请重新核查文件。")
+			}
+		}
+	}
 	s, e := a.settings()
 	if e != nil {
-		return nil, e
+		return ImportResult{}, e
 	}
 	if s.APIKey == "" {
-		return nil, errors.New("请先在连接设置填写百炼 API Key。")
+		return ImportResult{}, errors.New("请先在连接设置填写百炼 API Key。")
 	}
 	if !uuidPattern.MatchString(id) {
-		return nil, errors.New("任务编号无效。")
+		return ImportResult{}, errors.New("任务编号无效。")
 	}
 	if existing, e := get[Job](a.db, "jobs", id); e == nil && existing.ID == id {
-		return map[string]string{"id": id}, nil
+		return ImportResult{ID: id}, nil
 	} else if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return nil, e
+		return ImportResult{}, e
 	}
 	f, e := inspectPath(path, "")
 	if e != nil {
-		return nil, e
+		return ImportResult{}, e
 	}
 	terms := splitTerms(words)
 	if len(terms) == 0 && s.AutoFill != nil && *s.AutoFill {
-		return nil, errors.New("尚未取得专业热词。请重新生成、手动填写，或关闭自动填写后再开始转写。")
+		return ImportResult{}, errors.New("尚未取得专业热词。请重新生成、手动填写，或关闭自动填写后再开始转写。")
 	}
 	if len(terms) > 40 || utf8.RuneCountInString(strings.Join(terms, "")) > 350 {
-		return nil, errors.New("请将热词限制在 40 个、共 350 字以内。")
+		return ImportResult{}, errors.New("请将热词限制在 40 个、共 350 字以内。")
 	}
 	j := Job{ID: id, Name: cleanName(f.Name, 150), Course: first(cleanName(course, 50), "未分类"), Terms: terms, Provider: "bailian", Size: f.Size, State: "queued", SourcePath: f.Path}
 	j.SourceDigest, e = readSource(f.Path, f.Size)
 	if e != nil {
-		return nil, e
+		return ImportResult{}, e
 	}
 	j.AllowSource = previous
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// Another call can have completed while we read the bounded sample.
 	if _, e := get[Job](a.db, "jobs", id); e == nil {
-		return map[string]string{"id": id}, nil
+		return ImportResult{ID: id}, nil
 	} else if !errors.Is(e, sql.ErrNoRows) {
-		return nil, e
+		return ImportResult{}, e
 	}
 	if e = a.checkSource(j, false); e != nil {
 		var warning *sourceWarning
 		if errors.As(e, &warning) {
-			return map[string]string{"warning": warning.message, "previous": warning.id}, nil
+			return ImportResult{Warning: warning.message, Previous: warning.id}, nil
 		}
-		return nil, e
+		return ImportResult{}, e
 	}
 	if e = put(a.db, "jobs", id, j); e != nil {
-		return nil, e
+		return ImportResult{}, e
 	}
 	a.notifyWorker()
 	a.changed()
-	return map[string]string{"id": id}, nil
+	return ImportResult{ID: id}, nil
 }
 func (a *App) extract(ctx context.Context, job Job) (string, float64, error) {
 	if _, e := inspectPath(job.SourcePath, ""); e != nil {
@@ -236,9 +246,11 @@ func (a *App) extract(ctx context.Context, job Job) (string, float64, error) {
 	if e != nil || duration <= 0 || duration > 12*3600 {
 		return "", 0, errors.New("音频时长无效或超过 12 小时。")
 	}
+	// Classroom recorders can repeat or skip audio timestamps. Align the
+	// extracted track to the video's time base so subtitle cues stay in sync.
 	extract, cancelExtract := context.WithTimeout(ctx, time.Hour)
 	defer cancelExtract()
-	args = append(append([]string{}, opts...), "-nostdin", "-y", "-i", job.SourcePath, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k", target)
+	args = append(append([]string{}, opts...), "-nostdin", "-y", "-i", job.SourcePath, "-map", "0:a:0", "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k", target)
 	if e = mediaCommand(extract, a.mediaPath("ffmpeg"), args...).Run(); e != nil {
 		return "", 0, errors.New("音轨提取失败，请检查媒体文件。")
 	}
@@ -315,6 +327,9 @@ func (a *App) cancelRemote(job Job) {
 }
 
 func (a *App) cancelJob(id string, reviewed bool) error {
+	if !uuidPattern.MatchString(id) {
+		return errors.New("任务编号无效。")
+	}
 	a.mu.Lock()
 	job, err := get[Job](a.db, "jobs", id)
 	if err != nil {
@@ -371,6 +386,9 @@ func (a *App) cancelJob(id string, reviewed bool) error {
 // Re-read under the same lock as cancellation and completion. A delayed
 // retry must never rewind a newer worker state or enqueue a submitted job.
 func (a *App) retryJob(id string) error {
+	if !uuidPattern.MatchString(id) {
+		return errors.New("任务编号无效。")
+	}
 	a.mu.Lock()
 	j, err := get[Job](a.db, "jobs", id)
 	if err == nil {

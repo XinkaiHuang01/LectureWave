@@ -4,14 +4,14 @@ RequestExecutionLevel user
 !include "x64.nsh"
 !include "WinVer.nsh"
 Name "LectureWave"
-OutFile "../release/LectureWave-1.0.4-Windows-x64-Setup.exe"
+OutFile "../release/LectureWave-1.0.5-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\LectureWave"
 SetCompressor lzma
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LectureWave"
 !define MUI_ICON "../build/app.ico"
 !define MUI_UNICON "../build/app.ico"
-!define MUI_WELCOMEPAGE_TITLE "安装 LectureWave 1.0.4"
-!define MUI_WELCOMEPAGE_TEXT "请先退出正在运行的 LectureWave。$\r$\n$\r$\nLectureWave 需要 Microsoft Edge WebView2 运行时。首次启动后，请在设置中填写自己的阿里云百炼 API Key。$\r$\n$\r$\n提交转写时，LectureWave 会将本地提取的音频上传至百炼。"
+!define MUI_WELCOMEPAGE_TITLE "安装 LectureWave 1.0.5"
+!define MUI_WELCOMEPAGE_TEXT "请先退出正在运行的 LectureWave。$\r$\n$\r$\n首次启动后，请在设置中填写自己的阿里云百炼 API Key。$\r$\n$\r$\n提交转写时，LectureWave 会将本地提取的音频上传至百炼。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\LectureWave.exe"
@@ -38,7 +38,7 @@ Section
  CreateShortcut "$SMPROGRAMS\LectureWave.lnk" "$INSTDIR\LectureWave.exe"
  CreateShortcut "$DESKTOP\LectureWave.lnk" "$INSTDIR\LectureWave.exe"
  WriteRegStr HKCU "${REGKEY}" "DisplayName" "LectureWave"
- WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.0.4"
+ WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.0.5"
  WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\LectureWave.exe"
  WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

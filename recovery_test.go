@@ -71,13 +71,12 @@ func testResubmit(t *testing.T, lost bool) {
 		t.Errorf("unexpected request: %s", r.URL.Path)
 		return jsonResponse(400, "{}"), nil
 	})
-	d := Desktop{a}
 	path, err := filepath.Abs("qa/synthetic.m4a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := "12345678-1234-1234-1234-000000123456"
-	if _, err := d.Enqueue(path, id, "合成样本", ""); err != nil {
+	if _, err := a.addJob(path, id, "合成样本", ""); err != nil {
 		t.Fatal(err)
 	}
 	read := func() Job {
@@ -93,7 +92,7 @@ func testResubmit(t *testing.T, lost bool) {
 		if j := read(); j.State != "failed" || !j.Retryable || calls["submit"] != 0 {
 			t.Fatalf("first failure %s counts %v", j.State, calls)
 		}
-		if _, err := d.Request(t.Context(), "jobs/"+id+"/retry", "POST", nil); err != nil {
+		if err := a.retryJob(id); err != nil {
 			t.Fatal(err)
 		}
 		a.prepare(read(), s)

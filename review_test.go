@@ -15,7 +15,6 @@ func TestRestoreInterruptedRecheck(t *testing.T) {
 	}
 	defer db.Close()
 	a := &App{db: db, ctx: t.Context()}
-	d := Desktop{a}
 	id := "12345678-1234-1234-1234-123456789abc"
 	if err := put(db, "jobs", id, Job{ID: id, State: "done"}); err != nil {
 		t.Fatal(err)
@@ -28,7 +27,7 @@ func TestRestoreInterruptedRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	restore := func() error {
-		_, e := d.Request(t.Context(), "jobs/"+id+"/editing", "POST", []byte(`{"restore":true}`))
+		e := a.edit(id, EditRequest{Restore: true})
 		return e
 	}
 	if err := restore(); err != nil {
@@ -50,7 +49,6 @@ func TestReviewUsesVisibleIndexes(t *testing.T) {
 	}
 	defer db.Close()
 	a := &App{db: db}
-	d := Desktop{a}
 	id := "12345678-1234-1234-1234-123456789abc"
 	tr := Transcript{Segments: []Segment{{Text: "嗯。"}, {Text: "改变前。"}, {Text: "保留。"}}}
 	if err := put(db, "jobs", id, Job{ID: id, State: "done"}); err != nil {
@@ -64,13 +62,12 @@ func TestReviewUsesVisibleIndexes(t *testing.T) {
 		if err := put(db, "transcript_edits", id, cache); err != nil {
 			t.Fatal(err)
 		}
-		result, err := d.Request(t.Context(), "jobs/"+id+"/result?view=1", "GET", nil)
+		result, err := a.readTranscript(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		view := result.(map[string]any)
-		originals, _ := view["originals"].(map[int]string)
-		segments := view["segments"].([]Segment)
+		originals := result.Shown.Originals
+		segments := result.Shown.Segments
 		if enabled && (len(originals) != 1 || originals[0] != "改变前。" || len(segments) != 2 || segments[0].Text != "改变后。") {
 			t.Fatal("misaligned original line")
 		}
@@ -94,7 +91,6 @@ func TestTextOnlyCorrectionAndBatch(t *testing.T) {
 		reply := mustJSON(map[string]any{"edits": []map[string]any{{"id": payload.Segments[0].ID, "from": "根轨记", "to": "根轨迹"}}})
 		return jsonResponse(200, `{"choices":[{"finish_reason":"stop","message":{"content":`+mustJSON(reply)+`}}]}`), nil
 	})
-	d := Desktop{a}
 	id := "12345678-1234-1234-1234-000000123456"
 	raw := "讨论根轨记。\n没有时间戳。"
 	if err := put(a.db, "jobs", id, Job{ID: id, State: "done"}); err != nil {
@@ -103,19 +99,19 @@ func TestTextOnlyCorrectionAndBatch(t *testing.T) {
 	if err := put(a.db, "transcripts", id, Transcript{Text: raw}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := d.Request(t.Context(), "jobs/editing", "POST", []byte(mustJSON(map[string]any{"ids": []string{id}})))
+	result, err := a.proofreadBatch([]string{id})
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.wg.Wait()
-	if result.(map[string]any)["started"] != 1 || calls != 1 {
+	if result.Started != 1 || calls != 1 {
 		t.Fatalf("text-only batch: %+v calls=%d", result, calls)
 	}
-	view, err := d.Request(t.Context(), "jobs/"+id+"/result?view=1", "GET", nil)
+	view, err := a.readTranscript(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	segments := view.(map[string]any)["segments"].([]Segment)
+	segments := view.Shown.Segments
 	if len(segments) == 0 || !strings.Contains(segments[0].Text, "根轨迹") {
 		t.Fatal("corrected sentence unavailable")
 	}
@@ -197,14 +193,13 @@ func TestInterruptedBatchKeepsEachDocumentProgress(t *testing.T) {
 		}
 	}
 	run := func(started, done int) {
-		d := Desktop{a}
-		result, err := d.Request(t.Context(), "jobs/editing", "POST", []byte(mustJSON(map[string]any{"ids": append(ids, ids[0])})))
+		stats, err := a.proofreadBatch(append(ids, ids[0]))
 		if err != nil {
 			t.Fatal(err)
 		}
 		a.wg.Wait()
-		stats := result.(map[string]any)
-		if stats["started"] != started || stats["alreadyDone"] != done || stats["skipped"] != 1 {
+
+		if stats.Started != started || stats.AlreadyDone != done || stats.Skipped != 1 {
 			t.Fatalf("bad summary %+v", stats)
 		}
 		t.Logf("started=%d done=%d skipped=1 calls=%v", started, done, calls)

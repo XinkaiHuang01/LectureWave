@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 )
 
-func platformReady() bool               { return true }
 func lockWorkspace(lock *os.File) error { return unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB) }
 func readKey() ([]byte, error)          { return keychain.GetGenericPassword(keyService, "bailian", "", "") }
 func mediaCommand(ctx context.Context, path string, args ...string) *exec.Cmd {

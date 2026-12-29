@@ -67,7 +67,7 @@ func submissionConflict(j, other Job, samePath bool) error {
 			return nil
 		}
 		if j.Size <= wholeSource {
-			return errors.New("文件内容与「" + other.Name + "」相同，上次提交可能已计费。请到「转写记录 → 待处理」核查。")
+			return errors.New("文件内容与「" + other.Name + "」相同，上次提交可能已计费。请到「文稿库 → 需关注」核查。")
 		}
 		reason = "文件大小和首、中、尾片段相同，未比对完整文件。"
 	} else if !samePath && j.Name != other.Name {

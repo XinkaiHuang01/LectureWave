@@ -9,13 +9,15 @@ cp resources/macos/Info.plist "$app/Contents/"
 cp resources/macos/AppIcon.icns resources/icon.png "$res/"
 plutil -replace LSMinimumSystemVersion -string 13.0 "$app/Contents/Info.plist"
 for key in CFBundleShortVersionString CFBundleVersion; do
- plutil -replace "$key" -string 1.0.4 "$app/Contents/Info.plist"
+ plutil -replace "$key" -string 1.0.5 "$app/Contents/Info.plist"
 done
 for arch in arm64 x86_64; do
  goarch=$arch
  if [[ $arch == x86_64 ]]; then goarch=amd64; fi
  GOARCH=$goarch CC="clang -arch $arch" go build -trimpath -ldflags='-s -w' -o build/main-$goarch .
- test -x build/deps/$arch/ffprobe || bash scripts/media.sh "$arch"
+ if [[ ! -x build/deps/$arch/ffprobe || ! build/deps/$arch/ffmpeg -nt scripts/media.sh ]]; then
+  bash scripts/media.sh "$arch"
+ fi
 done
 lipo -create build/main-{arm64,amd64} -output "$app/Contents/MacOS/LectureWave"
 for tool in ffmpeg ffprobe; do
@@ -31,6 +33,6 @@ for exe in "$app/Contents/MacOS/LectureWave" "$res/bin/"*; do
  test "$(lipo -archs "$exe")" = "x86_64 arm64"
  otool -arch all -l "$exe" | awk '/minos/{print FILENAME,$0; n++; if ($2!=13) exit 1} END{if(n!=2) exit 1}'
 done
-dmg=release/LectureWave-1.0.4-macOS-Universal.dmg
+dmg=release/LectureWave-1.0.5-macOS-Universal.dmg
 build/dmg-env/bin/dmgbuild -s scripts/dmg.py LectureWave "$dmg"
 hdiutil verify "$dmg"

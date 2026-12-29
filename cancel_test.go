@@ -17,7 +17,6 @@ func TestCancelJobsAndProofreading(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	a := &App{db: db, root: t.TempDir(), key: "sk-testproofread", ctx: ctx, wake: make(chan struct{}, 1), running: map[string]context.CancelFunc{}}
-	d := Desktop{a}
 	previousHTTP := cloudHTTP
 	defer func() { cloudHTTP = previousHTTP }()
 	requested := make(chan string, 2)
@@ -39,7 +38,7 @@ func TestCancelJobsAndProofreading(t *testing.T) {
 	if !ok {
 		t.Fatal("job did not start")
 	}
-	if _, err = d.Request(ctx, "jobs/"+job.ID+"/cancel", "POST", []byte(`{}`)); err != nil {
+	if err = a.cancelJob(job.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if work.Err() == nil {
@@ -73,7 +72,7 @@ func TestCancelJobsAndProofreading(t *testing.T) {
 	if err = put(db, "transcript_edits", job.ID, prior); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.Request(ctx, "jobs/"+job.ID+"/editing", "POST", []byte(`{"rerun":true}`)); err != nil {
+	if err = a.edit(job.ID, EditRequest{Rerun: true}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -81,15 +80,15 @@ func TestCancelJobsAndProofreading(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("proofreading did not start")
 	}
-	if _, err = d.Request(ctx, "jobs/"+job.ID+"/editing", "POST", []byte(`{"cancel":true}`)); err != nil {
+	if err = a.edit(job.ID, EditRequest{Cancel: true}); err != nil {
 		t.Fatal(err)
 	}
 	a.wg.Wait()
-	state, err := d.Request(ctx, "jobs/"+job.ID+"/editing", "GET", nil)
+	state, err := a.readTranscript(job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := state.(EditingState)
+	current := state.Editing
 	if current.Running || !current.Done || !current.Correction {
 		t.Fatalf("%+v", current)
 	}

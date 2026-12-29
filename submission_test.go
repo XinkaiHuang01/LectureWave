@@ -14,15 +14,16 @@ func TestSubmissionWithoutID(t *testing.T) {
 		t.Error("unexpected request during review")
 		return jsonResponse(500, "{}"), nil
 	})
-	d := Desktop{a}
 	path := filepath.Join(a.root, "lecture.m4a")
 	if err := os.WriteFile(path, []byte("test"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	id := func(i int) string { return fmt.Sprintf("12345678-1234-1234-1234-%012d", i) }
 	request := func(i int, action string) error {
-		_, err := d.Request(t.Context(), "jobs/"+id(i)+"/"+action, "POST", nil)
-		return err
+		if action == "retry" {
+			return a.retryJob(id(i))
+		}
+		return a.cancelJob(id(i), action == "reviewed")
 	}
 	prev := Job{ID: id(1), SourcePath: path, Size: 4, State: "submitting"}
 	prev.SourceDigest, _ = readSource(path, prev.Size)
@@ -37,7 +38,7 @@ func TestSubmissionWithoutID(t *testing.T) {
 			t.Fatal("premature action", action)
 		}
 	}
-	if _, err := d.Enqueue(path, id(2), "", ""); err == nil {
+	if _, err := a.addJob(path, id(2), "", ""); err == nil {
 		t.Fatal("reimport during submission")
 	}
 	prev.State = "uncertain"
@@ -47,17 +48,17 @@ func TestSubmissionWithoutID(t *testing.T) {
 			t.Fatal("unacknowledged action", action)
 		}
 	}
-	if _, err := d.Enqueue(path, id(1), "", ""); err != nil {
+	if _, err := a.addJob(path, id(1), "", ""); err != nil {
 		t.Fatal("same-ID replay", err)
 	}
-	if _, err := d.Enqueue(path, id(2), "", ""); err == nil || !strings.Contains(err.Error(), "可能已计费") {
+	if _, err := a.addJob(path, id(2), "", ""); err == nil || !strings.Contains(err.Error(), "可能已计费") {
 		t.Fatal("unguarded file", err)
 	}
 	alias := filepath.Join(a.root, "also.m4a")
 	if err := os.Link(path, alias); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Enqueue(alias, id(2), "", ""); err == nil {
+	if _, err := a.addJob(alias, id(2), "", ""); err == nil {
 		t.Fatal("unguarded alias")
 	}
 	old := Job{ID: id(3), SourcePath: path, State: "queued", Size: 4}
@@ -76,7 +77,7 @@ func TestSubmissionWithoutID(t *testing.T) {
 	if err := request(3, "retry"); err != nil {
 		t.Fatal("retry after review", err)
 	}
-	if _, err := d.Enqueue(path, id(2), "", ""); err == nil {
+	if _, err := a.addJob(path, id(2), "", ""); err == nil {
 		t.Fatal("duplicate while queued")
 	}
 	prev.CloudID = id(9)
@@ -117,7 +118,6 @@ func TestRetryTransitions(t *testing.T) {
 	}
 	defer db.Close()
 	a := &App{db: db, wake: make(chan struct{}, 1)}
-	d := Desktop{a}
 	const id = "12345678-1234-1234-1234-123456789abc"
 	const cloud = "87654321-1234-1234-1234-123456789abc"
 	for _, tc := range []struct {
@@ -133,7 +133,7 @@ func TestRetryTransitions(t *testing.T) {
 		if err := put(db, "jobs", id, job); err != nil {
 			t.Fatal(err)
 		}
-		retry := func() error { _, e := d.Request(t.Context(), "jobs/"+id+"/retry", "POST", nil); return e }
+		retry := func() error { return a.retryJob(id) }
 		if err := retry(); (err == nil) != tc.allowed {
 			t.Fatalf("%+v: %v", tc, err)
 		}

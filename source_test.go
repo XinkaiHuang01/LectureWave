@@ -50,7 +50,6 @@ func TestSourceReadBudget(t *testing.T) {
 
 func TestPartialSourceWarning(t *testing.T) {
 	a, _ := recoveryApp(t, nil)
-	d := Desktop{a}
 	path := filepath.Join(a.root, "audio.m4a")
 	id := func(i int) string { return fmt.Sprintf("12345678-1234-1234-1234-%012d", i) }
 	data := make([]byte, 1<<20)
@@ -74,11 +73,11 @@ func TestPartialSourceWarning(t *testing.T) {
 	data[120000] = 1
 	write()
 	check := func() string {
-		res, err := d.Enqueue(path, id(3), "", "")
-		if err != nil || res["previous"] == "" || res["warning"] == "" || res["id"] != "" {
+		res, err := a.addJob(path, id(3), "", "")
+		if err != nil || res.Previous == "" || res.Warning == "" || res.ID != "" {
 			t.Fatal(res, err)
 		}
-		return res["previous"]
+		return res.Previous
 	}
 	one := check()
 	prev.ID = id(2)
@@ -87,18 +86,18 @@ func TestPartialSourceWarning(t *testing.T) {
 	if one == both {
 		t.Fatal("new unresolved job ignored")
 	}
-	if res, err := d.ConfirmSource(path, id(3), "", "", one); err != nil || res["previous"] != both {
+	if res, err := a.importJob(path, id(3), "", "", one); err != nil || res.Previous != both {
 		t.Fatal("stale confirmation", res, err)
 	}
 	for range 2 {
-		if res, err := d.ConfirmSource(path, id(3), "", "", both); err != nil || res["id"] != id(3) {
+		if res, err := a.importJob(path, id(3), "", "", both); err != nil || res.ID != id(3) {
 			t.Fatal(err, res)
 		}
 	}
 	if rows, err := a.jobs(); err != nil || len(rows) != 3 {
 		t.Fatal(err, len(rows))
 	}
-	rows, err := d.Request(t.Context(), "jobs", "GET", nil)
+	rows, err := a.records()
 	if err != nil || strings.Contains(mustJSON(rows), "sourceDigest") || strings.Contains(mustJSON(rows), "allowSource") {
 		t.Fatal("local matching metadata exposed")
 	}
@@ -113,7 +112,7 @@ func TestPartialSourceWarning(t *testing.T) {
 	if err != nil || got.State != "failed" || got.Retryable || !strings.Contains(got.Message, "变化") {
 		t.Fatal("stale media uploaded", err, got.State)
 	}
-	if res, err := d.Enqueue(path, id(4), "", ""); err != nil || res["id"] != id(4) {
+	if res, err := a.addJob(path, id(4), "", ""); err != nil || res.ID != id(4) {
 		t.Fatal("different middle blocked", res, err)
 	}
 }

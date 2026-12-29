@@ -287,37 +287,44 @@ func migrate(db *sql.DB, source string) error {
 }
 
 func mustJSON(value any) string { raw, _ := json.Marshal(value); return string(raw) }
-func (a *App) saveSettings(input Settings) (map[string]any, error) {
+
+// Connection is the non-secret part of the current settings used by the views.
+type Connection struct {
+	Ready, AutoFill bool
+	Base, Model     string
+}
+
+func (a *App) saveSettings(input Settings) (Connection, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	old, err := a.settingsLocked()
 	if err != nil {
-		return nil, err
+		return Connection{}, err
 	}
 	s, err := mergeSettings(input, old)
 	if err != nil {
-		return nil, err
+		return Connection{}, err
 	}
 	if s.APIKey != a.key {
 		if err = saveKey(s.APIKey); err != nil {
-			return nil, errors.New("无法将百炼 Key 写入 系统凭据存储。")
+			return Connection{}, errors.New("无法将百炼 Key 写入系统凭据存储。")
 		}
 		a.key = s.APIKey
 	}
 	view := publicSettings(s)
 	s.APIKey = ""
 	if err = put(a.db, "settings", 2, s); err != nil {
-		return nil, err
+		return Connection{}, err
 	}
 	a.notifyWorker()
 	return view, nil
 }
-func publicSettings(s Settings) map[string]any {
+func publicSettings(s Settings) Connection {
 	base := s.APIBase
 	if base == defaultBase {
 		base = ""
 	}
-	return map[string]any{"ready": s.APIKey != "", "apiBase": base, "suggestionModel": s.SuggestionModel, "autoFill": s.AutoFill != nil && *s.AutoFill}
+	return Connection{Ready: s.APIKey != "", Base: base, Model: s.SuggestionModel, AutoFill: s.AutoFill != nil && *s.AutoFill}
 }
 func splitTerms(text string) []string {
 	list := []string{}

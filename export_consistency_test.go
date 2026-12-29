@@ -61,14 +61,14 @@ func TestExportWithStaleSubtitleFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	d := Desktop{&App{db: db, ctx: t.Context()}}
+	d := Desktop{app: &App{db: db, ctx: t.Context()}}
 	issues := map[string]string{valid.ID: "", untimed.ID: "结束时间早于开始时间、缺少起止时间", missing.ID: "缺少原稿"}
 	for range 2 {
-		items, err := d.Request(t.Context(), "jobs", "GET", nil)
+		items, err := d.app.records()
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, j := range items.([]Job) {
+		for _, j := range items {
 			if j.Subtitles != (j.ID == valid.ID) || j.SubtitleIssue != issues[j.ID] {
 				t.Errorf("incorrect subtitle availability for %s: %q", j.Name, j.SubtitleIssue)
 			}
@@ -81,11 +81,11 @@ func TestExportWithStaleSubtitleFlags(t *testing.T) {
 		t.Fatal("single export allowed invalid timestamps")
 	}
 	res, err := d.ExportBatch(t.Context(), []string{valid.ID, valid.ID, untimed.ID, missing.ID, untimed.ID}, "srt")
-	if err != nil || res["exported"] != 1 || res["skippedNoSubtitles"] != 2 {
+	if err != nil || res.Exported != 1 || res.SkippedNoSubtitles != 2 {
 		t.Fatal("batch export did not use actual intervals", err)
 	}
 	wantSkips := []exportSkip{{untimed.ID, untimed.Name, issues[untimed.ID]}, {missing.ID, missing.Name, issues[missing.ID]}}
-	if got := res["skipped"].([]exportSkip); !slices.Equal(got, wantSkips) {
+	if got := res.Skipped; !slices.Equal(got, wantSkips) {
 		t.Fatalf("skip details = %+v, want %+v", got, wantSkips)
 	}
 	if _, err := d.ExportBatch(t.Context(), []string{untimed.ID, missing.ID}, "srt"); err == nil || !strings.Contains(err.Error(), "没有可导出的 SRT 字幕") {
@@ -106,10 +106,10 @@ func TestExportWithStaleSubtitleFlags(t *testing.T) {
 	d.app.running = map[string]context.CancelFunc{valid.ID: func() {}}
 	for _, format := range []string{"md", "txt"} {
 		res, err = d.ExportBatch(t.Context(), []string{valid.ID, untimed.ID, missing.ID}, format)
-		if err != nil || res["skippedRunning"] != 1 || res["exported"] != 1 {
+		if err != nil || res.SkippedRunning != 1 || res.Exported != 1 {
 			t.Fatal(format, res, err)
 		}
-		got := res["skipped"].([]exportSkip)
+		got := res.Skipped
 		if len(got) != 2 || got[0].ID != valid.ID || got[0].Name != valid.Name || !strings.Contains(got[0].Reason, "纠错进行中") || got[1] != wantSkips[1] {
 			t.Fatalf("%s skip details = %+v", format, got)
 		}
@@ -124,7 +124,7 @@ func TestReadingExportAndOriginal(t *testing.T) {
 	}
 	defer db.Close()
 	a := &App{db: db, ctx: t.Context(), running: map[string]context.CancelFunc{}}
-	d := Desktop{a}
+	d := Desktop{app: a}
 	id := "11111111-1234-1234-1234-123456789abc"
 	job := Job{ID: id, State: "done", Name: "讲义.mp4"}
 	x, y, z, w := int64(0), int64(500), int64(2500), int64(3700)
@@ -139,14 +139,14 @@ func TestReadingExportAndOriginal(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	result, e := d.Request(t.Context(), "jobs/"+id+"/result?view=1", "GET", nil)
+	result, e := a.readTranscript(id)
 	if e != nil {
 		t.Fatal(e)
 	}
-	data := result.(map[string]any)
-	segments := data["segments"].([]Segment)
+	data := result.Shown
+	segments := data.Segments
 	if len(segments) != 2 || segments[0].Text != "看看这个公式。" || segments[1].Text != "啊？" || *segments[0].Start != y ||
-		data["originals"].(map[int]string)[0] != raw.Segments[1].Text {
+		data.Originals[0] != raw.Segments[1].Text {
 		t.Fatal("reading or visible index")
 	}
 	oldSave, oldOpen := saveDialog, openDialog
@@ -171,7 +171,7 @@ func TestReadingExportAndOriginal(t *testing.T) {
 			if ok, e := d.Export(t.Context(), id, format); !ok || e != nil {
 				t.Fatal(e)
 			}
-			if res, e := d.ExportBatch(t.Context(), []string{id, id}, format); e != nil || res["exported"] != 1 {
+			if res, e := d.ExportBatch(t.Context(), []string{id, id}, format); e != nil || res.Exported != 1 {
 				t.Fatal(e, res)
 			}
 			for _, file := range []string{single, filepath.Join(dir, "讲义."+format)} {
@@ -192,8 +192,8 @@ func TestReadingExportAndOriginal(t *testing.T) {
 		t.Fatal(e)
 	}
 	a.running[id] = func() {}
-	result, e = d.Request(t.Context(), "jobs/"+id+"/result?view=1", "GET", nil)
-	if e != nil || !reflect.DeepEqual(result.(map[string]any)["segments"], raw.Segments) {
+	result, e = a.readTranscript(id)
+	if e != nil || !reflect.DeepEqual(result.Shown.Segments, raw.Segments) {
 		t.Fatalf("unfinished correction should still show the original transcript: %v, %v", result, e)
 	}
 	for _, format := range []string{"md", "txt"} {

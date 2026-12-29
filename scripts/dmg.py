@@ -16,9 +16,9 @@ for scale, target in [(1, background), (2, 'build/drag@2x.png')]:
             draw.ellipse((x-r, y-r, x+r, y+r), fill=color)
     for i, length in enumerate([6, 14, 26, 12, 36, 20, 8]):
         x = 250 + i * 7
-        stroke([(x, 128-length//2), (x, 128+length//2)], '#80b79b', 3)
-    stroke([(301, 128), (348, 128)], '#27634e', 5)
-    stroke([(333, 113), (348, 128), (333, 143)], '#27634e', 5)
+        stroke([(x, 128-length//2), (x, 128+length//2)], '#ff824c', 3)
+    stroke([(301, 128), (348, 128)], '#174f9b', 5)
+    stroke([(333, 113), (348, 128), (333, 143)], '#174f9b', 5)
     image.resize((width * scale, height * scale), Image.Resampling.LANCZOS).save(target, dpi=(72*scale, 72*scale))
 
 files = [defines.get('app', 'build/universal/LectureWave.app')]

@@ -4,23 +4,12 @@ import (
 	"context"
 	"errors"
 	"github.com/danieljoos/wincred"
-	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
 )
-
-func platformReady() bool {
-	if mygo.WebViewAvailable() {
-		return true
-	}
-	msg, _ := windows.UTF16PtrFromString("请先安装 Microsoft Edge WebView2 运行时，然后重新打开 LectureWave。\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
-	title, _ := windows.UTF16PtrFromString("LectureWave")
-	windows.MessageBox(0, msg, title, windows.MB_ICONERROR)
-	return false
-}
 
 func lockWorkspace(lock *os.File) error {
 	return windows.LockFileEx(windows.Handle(lock.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})

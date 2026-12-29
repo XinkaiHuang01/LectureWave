@@ -16,7 +16,6 @@ func TestProofreadResumeAfterMalformedBatch(t *testing.T) {
 	}
 	defer db.Close()
 	app := &App{db: db, ctx: t.Context(), key: "offline-test", running: map[string]context.CancelFunc{}}
-	d := Desktop{app}
 	job := Job{ID: "12345678-1234-1234-1234-123456789abc", State: "done"}
 	tr := Transcript{Segments: make([]Segment, 51)}
 	for i := range tr.Segments {
@@ -76,7 +75,7 @@ func TestProofreadResumeAfterMalformedBatch(t *testing.T) {
 	})}
 	run := func() Cache {
 		t.Helper()
-		if _, err := d.Request(t.Context(), "jobs/"+job.ID+"/editing", "POST", []byte(`{"correction":true}`)); err != nil {
+		if err := app.edit(job.ID, EditRequest{Correction: new(true)}); err != nil {
 			t.Fatal(err)
 		}
 		app.wg.Wait()
@@ -120,7 +119,6 @@ func TestProofreadResponseSafety(t *testing.T) {
 			}
 			defer db.Close()
 			app := &App{db: db, ctx: t.Context(), key: "offline", running: map[string]context.CancelFunc{}}
-			d := Desktop{app}
 			job := Job{ID: "01234567-1234-1234-1234-123456789abc", State: "done"}
 			tr := Transcript{Segments: []Segment{{Text: "画出正玄波。"}}}
 			if err = put(db, "jobs", job.ID, job); err != nil {
@@ -129,9 +127,9 @@ func TestProofreadResponseSafety(t *testing.T) {
 			if err = put(db, "transcripts", job.ID, tr); err != nil {
 				t.Fatal(err)
 			}
-			request := `{"correction":true}`
+			request := EditRequest{Correction: new(true)}
 			if tc.rerun {
-				request = `{"rerun":true}`
+				request = EditRequest{Rerun: true}
 				if err = put(db, "transcript_edits", job.ID, Cache{Enabled: true, Done: true, Total: 1, Next: 1, Replacements: map[int]string{0: "上次结果。"}}); err != nil {
 					t.Fatal(err)
 				}
@@ -152,7 +150,7 @@ func TestProofreadResponseSafety(t *testing.T) {
 				}
 				return jsonResponse(200, `{"choices":[{"finish_reason":`+mustJSON(tc.finish)+`,"message":{"content":`+mustJSON(tc.body)+`}}]}`), nil
 			})}
-			if _, err = d.Request(t.Context(), "jobs/"+job.ID+"/editing", "POST", []byte(request)); err != nil {
+			if err = app.edit(job.ID, request); err != nil {
 				t.Fatal(err)
 			}
 			app.wg.Wait()
