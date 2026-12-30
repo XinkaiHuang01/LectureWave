@@ -67,6 +67,8 @@ go test -count=1 -v -run '^TestLocalSpeechServer$' ./internal/app
 
 ## 制作 macOS 通用版
 
+各平台打包脚本读取 [mygo.json](../mygo.json) 的 `version` 字段。发布新版本时，在这里填写三段数字版本号，同时更新 README 的发布说明、校验清单和四个下载链接。Mac 应用、Windows 程序、安装程序和输出文件名会使用相同的版本号。
+
 ```bash
 python3 -m venv build/dmg-env
 build/dmg-env/bin/pip install dmgbuild==1.6.5 Pillow==11.3.0
@@ -138,6 +140,25 @@ bash scripts/media.sh arm64
 bash scripts/media.sh x86_64
 bash scripts/media.sh windows
 ```
+
+## 发布前核对
+
+从版本标签检出干净的工作区再构建正式安装包。用 `go version -m` 检查各架构主程序的模块版本和 `vcs.revision` 与标签指向的提交一致，并确认 `vcs.modified=false`。
+
+四个安装包验证通过后，用以下命令为当前版本生成校验清单。若目录里已有历史版本的清单，请先归档，或在独立的构建目录执行。
+
+```bash
+version=$(plutil -extract version raw mygo.json)
+(
+  set -e
+  cd release
+  shasum -a 256 LectureWave-"$version"-macOS-{arm64,x86_64,Universal}.dmg \
+    "LectureWave-$version-Windows-x64-Setup.exe" ffmpeg-8.1.4.tar.xz lame-3.100.tar.gz > SHA256SUMS.txt
+  shasum -a 256 -c SHA256SUMS.txt
+)
+```
+
+GitHub Release 使用与构建源码一致的 `v<版本号>` 标签，附上清单中的六个文件和 `SHA256SUMS.txt`。发布后，从 README 逐项下载并再次核对校验值，检查仓库简介和服务商说明是否与正式版一致。
 
 ## 资源和源码
 

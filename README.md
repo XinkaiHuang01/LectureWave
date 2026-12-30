@@ -1,7 +1,7 @@
 <p align="center"><img src="resources/icon.png" width="104" alt="LectureWave 图标"></p>
 <h1 align="center">LectureWave</h1>
-<p align="center">把课程录音转成能搜索、回听和校对的文稿。</p>
-<p align="center"><a href="#下载与安装">下载与安装</a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="#阅读与回听">阅读与回听</a>　·　<a href="#导出">导出</a>　·　<a href="#数据与隐私">数据与隐私</a>　·　<a href="docs/BUILD.md">构建指南</a></p>
+<p align="center">把课程录音和视频转成可搜索、可回听的文稿。支持 macOS 和 Windows。</p>
+<p align="center"><a href="#下载与安装">下载与安装</a>　·　<a href="#第一次转写">第一次转写</a>　·　<a href="docs/PROVIDERS.md">服务商与本地模型</a>　·　<a href="#阅读与回听">阅读与回听</a>　·　<a href="#导出">导出</a>　·　<a href="#数据与隐私">数据与隐私</a>　·　<a href="docs/BUILD.md">构建指南</a></p>
 
 ![首次打开日间转写台，可导入课程并添加热词](docs/workspace.png)
 
@@ -9,18 +9,18 @@ LectureWave 使用 [MyGo 原生 UI](https://github.com/egoist/mygo/tree/v0.10.0/
 
 ## 下载与安装
 
-**多服务商与本地模型支持已加入当前源码。** 下方 v1.0.5 安装包仍使用旧版百炼连接。体验新设置请先按[构建指南](docs/BUILD.md)运行当前版本。
+**音频转写和大语言模型可以分别配置。** 转写支持 10 家预设服务商，也可以连接自定义的 OpenAI 兼容接口。只需转写时，无需配置大语言模型。使用本机模型需[单独启动推理服务](docs/PROVIDERS.md#连接本机或自建服务)。
 
-[v1.0.5 发布说明](https://github.com/XinkaiHuang01/LectureWave/releases/tag/v1.0.5) · [SHA-256 校验文件](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.5/SHA256SUMS.txt)
+[v1.0.6 发布说明](https://github.com/XinkaiHuang01/LectureWave/releases/tag/v1.0.6) · [SHA-256 校验文件](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.6/SHA256SUMS.txt)
 
 | 系统 | 下载安装包 |
 | --- | --- |
-| macOS 13 及以上，Apple 芯片 | [Apple Silicon 版](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.5/LectureWave-1.0.5-macOS-arm64.dmg) |
-| macOS 13 及以上，Intel 芯片 | [Intel 版](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.5/LectureWave-1.0.5-macOS-x86_64.dmg) |
-| 两类 Mac 通用 | [通用版](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.5/LectureWave-1.0.5-macOS-Universal.dmg) |
-| Windows 10 及以上，64 位 x86 处理器 | [Windows x64 安装程序](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.5/LectureWave-1.0.5-Windows-x64-Setup.exe) |
+| macOS 13 及以上，Apple 芯片 | [Apple Silicon 版](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.6/LectureWave-1.0.6-macOS-arm64.dmg) |
+| macOS 13 及以上，Intel 芯片 | [Intel 版](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.6/LectureWave-1.0.6-macOS-x86_64.dmg) |
+| 两类 Mac 通用 | [通用版](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.6/LectureWave-1.0.6-macOS-Universal.dmg) |
+| Windows 10 及以上，64 位 x86 处理器 | [Windows x64 安装程序](https://github.com/XinkaiHuang01/LectureWave/releases/download/v1.0.6/LectureWave-1.0.6-Windows-x64-Setup.exe) |
 
-升级前请先退出旧版。应用沿用本机工作区和系统凭据库。Mac 上打开 DMG，把 LectureWave 拖入「应用程序」。Windows 上运行安装程序即可。安装包内置 [FFmpeg](https://ffmpeg.org/legal.html) 和 LAME。v1.0.5 的媒体工具源码随附在 `Licenses` 目录中，当前构建的分发方式见[构建指南](docs/BUILD.md#发布媒体工具的对应源码)。
+升级前请先退出旧版。应用沿用本机工作区和系统凭据库。Mac 上打开 DMG，把 LectureWave 拖入「应用程序」。Windows 上运行安装程序即可。安装包内置 [FFmpeg](https://ffmpeg.org/legal.html) 和 LAME。[对应源码与重建步骤](docs/BUILD.md#发布媒体工具的对应源码)供开发者使用，安装时无需另行下载。
 
 macOS 版使用本地临时签名，未使用 Developer ID 签名，也未经过 Apple 公证。Windows 安装程序未签名。系统可能提示无法验证发布者，请从本仓库下载并核对文件校验值。
 

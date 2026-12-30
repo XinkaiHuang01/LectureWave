@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version=$(plutil -extract version raw mygo.json)
 variant=${1:-Universal}
 scope=${2:-full}
 if [[ $scope != full && $scope != --static-only ]]; then
@@ -13,7 +14,7 @@ case "$variant" in
  *) echo "Usage: $0 [Universal|arm64|x86_64] [--static-only]" >&2; exit 2;;
 esac
 mnt=$(mktemp -d "$PWD/build/_mount.XXXXXX")
-hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/LectureWave-1.0.5-macOS-$variant.dmg"
+hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "release/LectureWave-$version-macOS-$variant.dmg"
 trap 'hdiutil detach "$mnt"; rmdir "$mnt"' EXIT
 test "$(readlink "$mnt/Applications")" = /Applications
 test -f "$mnt/.DS_Store"
@@ -24,7 +25,7 @@ for key in CFBundleDisplayName CFBundleName CFBundleExecutable; do
  test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = LectureWave
 done
 for key in CFBundleShortVersionString CFBundleVersion; do
- test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = 1.0.5
+ test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = "$version"
 done
 codesign --verify --deep --strict "$app"
 res="$app/Contents/Resources"

@@ -4,13 +4,19 @@ RequestExecutionLevel user
 !include "x64.nsh"
 !include "WinVer.nsh"
 Name "LectureWave"
-OutFile "../release/LectureWave-1.0.5-Windows-x64-Setup.exe"
+VIProductVersion "${APP_VERSION}.0"
+VIAddVersionKey /LANG=2052 "ProductName" "LectureWave"
+VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"
+VIAddVersionKey /LANG=2052 "FileDescription" "LectureWave 安装程序"
+VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
+VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (c) 2026 XinkaiHuang01"
+OutFile "../release/LectureWave-${APP_VERSION}-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\LectureWave"
 SetCompressor lzma
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LectureWave"
 !define MUI_ICON "../build/app.ico"
 !define MUI_UNICON "../build/app.ico"
-!define MUI_WELCOMEPAGE_TITLE "安装 LectureWave 1.0.5"
+!define MUI_WELCOMEPAGE_TITLE "安装 LectureWave ${APP_VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "请先退出正在运行的 LectureWave。$\r$\n$\r$\n首次启动后，请点右上角齿轮配置音频转写。大语言模型可单独选配。$\r$\n$\r$\n提交转写时，LectureWave 会将本地提取的音频发送至你选择的服务。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -44,7 +50,7 @@ Section
  CreateShortcut "$SMPROGRAMS\LectureWave.lnk" "$INSTDIR\LectureWave.exe"
  CreateShortcut "$DESKTOP\LectureWave.lnk" "$INSTDIR\LectureWave.exe"
  WriteRegStr HKCU "${REGKEY}" "DisplayName" "LectureWave"
- WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.0.5"
+ WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${APP_VERSION}"
  WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\LectureWave.exe"
  WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

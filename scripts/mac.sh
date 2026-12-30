@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version=$(plutil -extract version raw mygo.json)
 export MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1
 # Use the macOS SDK even when a separate SQLite is installed by Homebrew.
 sdk=$(xcrun --sdk macosx --show-sdk-path)
@@ -17,7 +18,7 @@ rmdir "$res/bin" 2>/dev/null || true
 cp resources/macos/AppIcon.icns resources/{dawn,nocturne}.png "$res/"
 plutil -replace LSMinimumSystemVersion -string 13.0 "$contents/Info.plist"
 for key in CFBundleShortVersionString CFBundleVersion; do
- plutil -replace "$key" -string 1.0.5 "$contents/Info.plist"
+ plutil -insert "$key" -string "$version" "$contents/Info.plist"
 done
 for arch in arm64 x86_64; do
  goarch=$arch
@@ -48,6 +49,6 @@ for exe in "$contents/MacOS/LectureWave" "$contents/Helpers/"* "$contents/Framew
  test "$(lipo -archs "$exe")" = "x86_64 arm64"
  otool -arch all -l "$exe" | awk '/minos/{print FILENAME,$0; n++; if ($2!=13) exit 1} END{if(n!=2) exit 1}'
 done
-dmg=release/LectureWave-1.0.5-macOS-Universal.dmg
+dmg="release/LectureWave-$version-macOS-Universal.dmg"
 build/dmg-env/bin/dmgbuild -s scripts/dmg.py LectureWave "$dmg"
 hdiutil verify "$dmg"

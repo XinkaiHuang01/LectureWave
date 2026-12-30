@@ -2,7 +2,8 @@
 # Produce both single-architecture installers from the verified universal DMG.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-base=release/LectureWave-1.0.5-macOS
+version=$(plutil -extract version raw mygo.json)
+base="release/LectureWave-$version-macOS"
 hdiutil verify "$base-Universal.dmg"
 mnt=$(mktemp -d "$PWD/build/_source.XXXXXX")
 hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "$base-Universal.dmg"
